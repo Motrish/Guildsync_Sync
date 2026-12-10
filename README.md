@@ -1,15 +1,22 @@
-# Guildsync Sync v0.1.0
+# Guildsync Desktop v0.3
 
-Windows PowerShell uploader (5.1 or 7). No dependencies.
+Native Windows application using .NET 10 WinForms. The configured server is https://guildsync.motrish.de. No server passwords or WoW credentials are required.
 
-```powershell
-$env:GUILDSYNC_TOKEN = 'same-secret-as-server'
-.\GuildsyncSync.ps1 -WowPath 'E:\World of Warcraft' -Server 'https://guildsync.example.org'
-```
+## Installation
+Download Guildsync.exe from the GitHub Actions build artifact. Extract the artifact before running the application. The self-contained win-x64 build does not require an installed .NET runtime.
 
-Add -Once for a one-time upload. Use -IntervalSeconds to configure polling. Use HTTP only for localhost tests. No Lua execution occurs. The token is read from the environment, not written to the repo. Use Ctrl+C to stop.
+Select the WoW _forever_ folder, enter a guild-specific gsu_ upload key from the server portal and save. Optionally install/update the addon using the GitHub button while WoW is closed. The client polls SavedVariables every 15 seconds and retries on errors. Start with Windows and system tray settings are optional. The key is stored using Windows DPAPI for the current user.
 
-Run /gs sync in WoW to generate the SavedVariables file. The uploader searches recursively under WowPath and checks changes every 10 seconds. Failed uploads are retried.
+## Optional Ginvite integration
+Enable "Ginvite-Charakterdaten synchronisieren" and save. The client looks for GinviteGuildOS.lua inside each account's SavedVariables folder, parses tables as data (never executes Lua), selects the matching guild and exports only name, level, role and specialization using a separate endpoint. No raw file, bank history, personal settings, unrelated guild, or officer notes are uploaded. An ambiguous realm/guild match is skipped. Data is a cached directory, not an authoritative live roster.
+
+The server shows the imported characters to guild owners by default. Owners may opt into visibility for authorized guild calendar visitors. The original calendar continues working if Ginvite is disabled or absent.
+
+## Development
+dotnet run --project tests/ImporterTests.csproj -c Release
+dotnet publish src/Guildsync.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+
+The legacy PowerShell uploader remains for compatibility and supports a guild-scoped key through GUILDSYNC_TOKEN.
 
 Server: https://github.com/Motrish/Guildsync_Server
 Addon: https://github.com/Motrish/Guildsync_Addon
