@@ -1,0 +1,124 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace Guildsync;
+
+// Parses the restricted SavedVariables data grammar, not executable Lua.
+// Unsupported expressions fail closed; raw files are never sent to the server.
+internal sealed class SavedVariablesReader
+{
+    readonly string text;
+    int pos, entries;
+    SavedVariablesReader(string text) { this.text=text; }
+    public static Dictionary<string,object?> Read(string path)
+    {
+        if(new FileInfo(path).Length>20*1024*1024)throw new IOException("Ginvite-Datei zu groß.");
+        var p=new SavedVariablesReader(File.ReadAllText(path,Encoding.UTF8));
+        if(p.Identifier()!="GinviteGuildOSDB")throw new FormatException("Unbekannte Ginvite-Datenstruktur.");
+        p.Take('=');
+        var root=p.Table(0);
+        p.Space();
+        if(p.pos!=p.text.Length)throw new FormatException("Unerwartete Daten nach Ginvite-Tabelle.");
+        return root;
+    }
+    void Space()
+    {
+        while(pos<text.Length){
+            if(char.IsWhiteSpace(text[pos])||text[pos]=='\uFEFF'){pos++;continue;}
+            if(pos+1<text.Length&&text[pos]=='-'&&text[pos+1]=='-'){
+                pos+=2;while(pos<text.Length&&text[pos]!='\n')pos++;continue;
+            }
+            break;
+        }
+    }
+    char Peek(){Space();return pos<text.Length?text[pos]:'\0';}
+    bool Eat(char ch){if(Peek()!=ch)return false;pos++;return true;}
+    void Take(char ch){if(!Eat(ch))throw new FormatException("Ungültige Lua-Tabelle bei Position "+pos);}
+    string Identifier()
+    {
+        Space();int start=pos;
+        if(pos>=text.Length||!(char.IsLetter(text[pos])||text[pos]=='_'))throw new FormatException("Lua-Bezeichner erwartet.");
+        while(pos<text.Length&&(char.IsLetterOrDigit(text[pos])||text[pos]=='_'))pos++;
+        return text[start..pos];
+    }
+    string StringValue()
+    {
+        Space();char quote=text[pos++];var b=new StringBuilder();
+        while(pos<text.Length){
+            char c=text[pos++];if(c==quote)return b.ToString();
+            if(c!='\\'){b.Append(c);continue;}
+            if(pos>=text.Length)break;c=text[pos++];
+            if(c is >= '0' and <= '9'){
+                int n=c-'0';for(int i=0;i<2&&pos<text.Length&&text[pos] is >= '0' and <= '9';i++)n=n*10+text[pos++]-'0';
+                if(n>255)throw new FormatException("Ungültiges Lua-Escape.");b.Append((char)n);
+            }else b.Append(c switch {'n'=>'\n','r'=>'\r','t'=>'\t','a'=>'\a','b'=>'\b','f'=>'\f','v'=>'\v','\\'=>'\\','"'=>'"','\''=>'\'','\n'=>'\n',_=>throw new FormatException("Unbekanntes Lua-Escape.")});
+        }
+        throw new FormatException("Unvollständige Lua-Zeichenfolge.");
+    }
+    object? Value(int depth)
+    {
+        char c=Peek();
+        if(c=='{')return Table(depth);
+        if(c=='"'||c=='\'')return StringValue();
+        if(c=='-'||c=='+'||char.IsDigit(c)){
+            int start=pos;
+            while(pos<text.Length&&("0123456789.eE+-".Contains(text[pos])))pos++;
+            string s=text[start..pos];
+            if(long.TryParse(s,NumberStyles.Integer,CultureInfo.InvariantCulture,out long n))return n;
+            if(double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out double d)&&double.IsFinite(d))return d;
+            throw new FormatException("Ungültige Lua-Zahl.");
+        }
+        return Identifier() switch {"true"=>true,"false"=>false,"nil"=>null,_=>throw new FormatException("Lua-Ausdrücke werden nicht unterstützt.")};
+    }
+    Dictionary<string,object?> Table(int depth)
+    {
+        if(depth>32)throw new FormatException("Lua-Tabelle zu tief.");
+        Take('{');var result=new Dictionary<string,object?>(StringComparer.Ordinal);int index=0;
+        while(!Eat('}')){
+            if(++entries>800000)throw new FormatException("Zu viele Lua-Einträge.");
+            string key;object? value;
+            if(Eat('[')){var k=Value(depth+1);key=k switch {string s=>s,long n=>n.ToString(CultureInfo.InvariantCulture),_=>throw new FormatException("Ungültiger Lua-Schlüssel.")};Take(']');Take('=');value=Value(depth+1);}
+            else {
+                int start=pos;char ch=Peek();start=pos;
+                if(char.IsLetter(ch)||ch=='_'){
+                    string id=Identifier();
+                    if(Eat('=')){key=id;value=Value(depth+1);}
+                    else{pos=start;key=(++index).ToString(CultureInfo.InvariantCulture);value=Value(depth+1);}
+                }else{key=(++index).ToString(CultureInfo.InvariantCulture);value=Value(depth+1);}
+            }
+            if(!result.TryAdd(key,value))throw new FormatException("Doppelter Lua-Schlüssel.");
+            if(!Eat(',')&&!Eat(';')&&Peek()!='}')throw new FormatException("Lua-Trennzeichen fehlt.");
+        }
+        return result;
+    }
+}
+
+internal sealed record KnownCharacter(string name,int? level,string role,string specialization);
+internal sealed record GinviteSnapshot(int schemaVersion,string guild,string realm,long exportedAt,List<KnownCharacter> characters);
+internal static class GinviteImporter
+{
+    static Dictionary<string,object?> Child(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is Dictionary<string,object?> map?map:new();
+    static string Str(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is string s?s:"";
+    static long Num(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is long n?n:0;
+    internal static GinviteSnapshot? Read(string path,string guild,string realm)
+    {
+        var root=SavedVariablesReader.Read(path);var guilds=Child(root,"guilds");
+        var matches=guilds.Where(k=>k.Value is Dictionary<string,object?> && (string.Equals(k.Key,guild+"-"+realm,StringComparison.OrdinalIgnoreCase) || (realm.Equals("Forever",StringComparison.OrdinalIgnoreCase)&&k.Key.StartsWith(guild+"-",StringComparison.OrdinalIgnoreCase)))).ToList();
+        if(matches.Count!=1)return null; // No guessing or importing another guild.
+        var data=(Dictionary<string,object?>)matches[0].Value!;
+        long stamp=Num(data,"seen");if(stamp<=0)return null;
+        var levels=Child(data,"levels");var meta=Child(Child(data,"records"),"M");
+        var names=levels.Keys.Concat(meta.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase);
+        var output=new List<KnownCharacter>();
+        foreach(string name in names){
+            if(string.IsNullOrWhiteSpace(name)||name.Length>200||name.Any(char.IsControl))continue;
+            int? level=levels.TryGetValue(name,out var v)&&v is long n&&n is >=1 and <=100?(int)n:null;
+            var m=Child(meta,name);string role=Str(m,"ro"),spec=Str(m,"sp");
+            if(role.Length>3||role.Any(ch=>!"THD".Contains(ch)))role="";
+            if(spec.Length>100||spec.Any(char.IsControl))spec="";
+            output.Add(new(name,level,role,spec));
+        }
+        return output.Count is >0 and <=5000?new(1,guild,realm,stamp,output):null;
+    }
+}
