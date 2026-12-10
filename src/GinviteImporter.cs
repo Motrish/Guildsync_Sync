@@ -135,6 +135,10 @@ internal static class GinviteImporter
                     if(parts.Length!=2)continue;
                     try{int spell=Decode36(parts[0]),item=Decode36(parts[1]);if(spell>0)recipes.Add(new(spell,item));}catch(FormatException){}
                 }
+                // Enchanting also stores spells without a crafted item in p[].e.
+                foreach(string encoded in Str(p,"e").Split(',',StringSplitOptions.RemoveEmptyEntries)){
+                    try{int spell=Decode36(encoded);if(spell>0&&!recipes.Any(r=>r.spellId==spell))recipes.Add(new(spell,0));}catch(FormatException){}
+                }
                 profs.Add(new((int)id,label,(int)skill,(int)max,recipes.OrderBy(x=>x.spellId).ThenBy(x=>x.itemId).ToList()));
             }
             if(profs.Count>0)result.Add(new(name,stamp,profs));
