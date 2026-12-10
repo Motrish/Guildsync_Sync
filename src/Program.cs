@@ -18,7 +18,7 @@ static class Program
         Application.Run(new MainForm());
     }
 }
-sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true);
+sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true, bool ImportGinvite = false);
 sealed class MainForm : Form
 {
     const string Server = "https://guildsync.motrish.de";
@@ -30,7 +30,8 @@ sealed class MainForm : Form
     readonly System.Windows.Forms.Timer timer = new() { Interval = 15000 };
     readonly TextBox path = new(), token = new();
     readonly Label state = new(), details = new(), guild = new(), addon = new();
-    readonly CheckBox startup = new(), tray = new();
+    readonly CheckBox startup = new(), tray = new(), ginvite = new();
+    readonly Label ginviteState = new();
     readonly Button sync, install, save;
     readonly NotifyIcon notify;
     readonly Dictionary<string,string> uploaded = new(StringComparer.OrdinalIgnoreCase);
@@ -40,7 +41,7 @@ sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(530, 675);
+        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(550, 740);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Bg; ForeColor = Fore;
         Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount=1, RowCount=0, AutoScroll=true, BackColor=Bg };
@@ -64,6 +65,8 @@ sealed class MainForm : Form
         token.UseSystemPasswordChar=true;token.BackColor=PanelColor;token.ForeColor=Fore;token.BorderStyle=BorderStyle.FixedSingle;Add(token,32);
         startup.Text="Mit Windows starten";startup.ForeColor=Fore;Add(startup,30);
         tray.Text="Beim Schließen in den Systemtray minimieren";tray.ForeColor=Fore;Add(tray,30);
+        ginvite.Text="Ginvite-Charakterdaten synchronisieren";ginvite.ForeColor=Fore;Add(ginvite,30);
+        ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(178,168,151);Add(ginviteState,32);
         save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(save,46);
         sync=MakeButton("Jetzt synchronisieren");sync.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(sync,44);
         install=MakeButton("Addon über GitHub installieren / aktualisieren");install.Click+=async(_,_)=>await InstallAddon();Add(install,44);
@@ -100,7 +103,7 @@ sealed class MainForm : Form
         try{
             if(File.Exists(ConfigPath))config=JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath))??new();
             path.Text=config.WowPath; token.Text=config.ProtectedKey.Length>0?Unprotect(config.ProtectedKey):"";
-            startup.Checked=config.Autostart;tray.Checked=config.Tray;UpdateAddonLabel();
+            startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;UpdateAddonLabel();
         }catch(Exception e){Report("Konfiguration prüfen",e.Message);}
     }
     bool Save()
@@ -108,7 +111,7 @@ sealed class MainForm : Form
         try{
             string wow=ResolveRoot(path.Text);string key=token.Text.Trim();
             if(!key.StartsWith("gsu_",StringComparison.Ordinal)||key.Length<30)throw new IOException("Gültigen Upload-Key (gsu_) aus der Gildenverwaltung eingeben.");
-            var next=new Config(wow,Protect(key),startup.Checked,tray.Checked);
+            var next=new Config(wow,Protect(key),startup.Checked,tray.Checked,ginvite.Checked);
             Directory.CreateDirectory(Root);File.WriteAllText(ConfigPath+".tmp",JsonSerializer.Serialize(next));File.Move(ConfigPath+".tmp",ConfigPath,true);
             config=next;path.Text=wow;
             using var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
@@ -153,6 +156,7 @@ sealed class MainForm : Form
             guild.Text=$"Gilde: {expectedGuild} · {realm}";
             string accounts=Path.Combine(config.WowPath,"WTF","Account");
             if(!Directory.Exists(accounts)){Report("Warte auf WoW","Noch keine Account-Daten vorhanden.");return;}
+            await SyncGinvite(accounts,expectedGuild,realm,key,force);
             var files=Directory.EnumerateDirectories(accounts).Select(x=>Path.Combine(x,"SavedVariables","Guildsync.lua")).Where(File.Exists);
             var candidates=new List<(string File,string Payload,long Timestamp,int Events,int Participants)>();
             foreach(string file in files){
@@ -176,6 +180,32 @@ sealed class MainForm : Form
             Report(accepted?"Synchronisiert":"Server bereits aktuell",$"{candidate.Events} Termine · {candidate.Participants} Teilnehmereinträge\nGeprüft: {DateTime.Now:HH:mm:ss}",true);
         }catch(Exception e){Report("Synchronisation fehlgeschlagen",e.Message);}
         finally{working=false;sync.Enabled=true;save.Enabled=true;install.Enabled=true;}
+    }
+    async Task SyncGinvite(string accounts,string expectedGuild,string realm,string key,bool force)
+    {
+        if(!config.ImportGinvite){ginviteState.Text="Ginvite: deaktiviert";return;}
+        try{
+            var candidates=new List<(string File,GinviteSnapshot Data)>();
+            // Parse only explicitly enabled files and send the scoped, allow-listed DTO.
+            foreach(string account in Directory.EnumerateDirectories(accounts)){
+                string file=Path.Combine(account,"SavedVariables","GinviteGuildOS.lua");
+                if(!File.Exists(file))continue;
+                try{
+                    var data=await Task.Run(()=>GinviteImporter.Read(file,expectedGuild,realm));
+                    if(data is not null)candidates.Add((file,data));
+                }catch(Exception e) when(e is IOException or FormatException or UnauthorizedAccessException){ginviteState.Text="Ginvite: Datei nicht lesbar"; }
+            }
+            if(candidates.Count==0){ginviteState.Text="Ginvite: keine eindeutigen Gildendaten";return;}
+            var latest=candidates.OrderByDescending(c=>c.Data.exportedAt).First();
+            string payload=JsonSerializer.Serialize(latest.Data);
+            string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+            if(!force&&uploaded.TryGetValue(latest.File,out var prev)&&prev==hash)return;
+            using var req=Request(HttpMethod.Post,"/api/v1/sync/ginvite",key);
+            req.Content=new StringContent(payload,Encoding.UTF8,"application/json");
+            using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
+            uploaded[latest.File]=hash;
+            ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} bekannte Charaktere";
+        }catch(Exception e){ginviteState.Text="Ginvite: "+e.Message;}
     }
     async Task InstallAddon()
     {
