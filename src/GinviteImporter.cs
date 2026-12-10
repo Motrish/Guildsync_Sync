@@ -98,7 +98,8 @@ internal sealed record KnownCharacter(string name,int? level,string role,string 
 internal sealed record KnownRecipe(int spellId,int itemId);
 internal sealed record KnownProfession(int professionId,string name,int skill,int maxSkill,List<KnownRecipe> recipes);
 internal sealed record Crafter(string name,long updatedAt,List<KnownProfession> professions);
-internal sealed record GinviteSnapshot(int schemaVersion,string guild,string realm,long exportedAt,List<KnownCharacter> characters,List<Crafter> crafters);
+internal sealed record GuildViewRow(string title,string character,string detail,long timestamp,int itemId=0,string classToken="",long value=0);
+internal sealed record GinviteSnapshot(int schemaVersion,string guild,string realm,long exportedAt,List<KnownCharacter> characters,List<Crafter> crafters,Dictionary<string,List<GuildViewRow>>? guildViews=null);
 internal static class GinviteImporter
 {
     static Dictionary<string,object?> Child(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is Dictionary<string,object?> map?map:new();
@@ -145,7 +146,40 @@ internal static class GinviteImporter
         }
         return result.OrderBy(x=>x.name,StringComparer.OrdinalIgnoreCase).ToList();
     }
-    internal static GinviteSnapshot? Read(string path,string guild,string realm)
+    static string Safe(string s,int max=200)=>new string(s.Where(ch=>!char.IsControl(ch)).Take(max).ToArray());
+    static int Item(long n)=>n is >0 and <=2147483647?(int)n:0;
+    static Dictionary<string,List<GuildViewRow>> ReadViews(Dictionary<string,object?> data)
+    {
+        var records=Child(data,"records");
+        var result=new Dictionary<string,List<GuildViewRow>>();
+        void Put(string module,IEnumerable<GuildViewRow> values)=>result[module]=values.Where(v=>v.timestamp>=0&&v.timestamp<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+86400&&v.title.Length>0).OrderByDescending(v=>v.timestamp).Take(2000).ToList();
+        var news=Child(data,"news").Values.OfType<Dictionary<string,object?>>();
+        Put("community",news.Select(n=>new GuildViewRow(Safe(Str(n,"i")), "",Safe(Str(n,"x"),500),Num(n,"t"))));
+        Put("onboarding",Child(data,"joined").Where(k=>k.Value is long).Select(k=>new GuildViewRow("Beitritt erfasst",Safe(k.Key),"",(long)k.Value!)));
+        var achievements=Child(records,"H").Values.OfType<Dictionary<string,object?>>().Select(v=>{
+            string code=Safe(Str(v,"k"));string label=Safe(Str(v,"n"));
+            return new GuildViewRow(label.Length>0?label:code,Safe(Str(v,"p")),code,Num(v,"t"));
+        });
+        Put("achievements",achievements);
+        Put("groups",Child(records,"P").Values.OfType<Dictionary<string,object?>>().Select(v=>new GuildViewRow("Gruppe: "+Safe(Str(v,"k"),80),Safe(Str(v,"l")),Safe(Str(v,"no"),500)+(Num(v,"fin")>0?" · abgeschlossen":" · Status nicht bestätigt"),Num(v,"s"),0,"",Num(v,"ii"))));
+        Put("loot",Child(records,"L").Values.OfType<Dictionary<string,object?>>().Where(v=>Item(Num(v,"i"))>0).Select(v=>new GuildViewRow("Loot",Safe(Str(v,"p")),"",Num(v,"t"),Item(Num(v,"i")),Safe(Str(v,"cl"),32),Num(v,"q"))));
+        var wish=new List<GuildViewRow>();
+        foreach(var entry in Child(records,"W")){
+            if(entry.Value is not Dictionary<string,object?> w)continue;
+            foreach(var pair in Child(w,"i")){
+                if(!int.TryParse(pair.Key,out int id)||id<=0)continue;
+                wish.Add(new("Wunschitem",Safe(entry.Key),"",Num(w,"r"),id));
+            }
+        }
+        Put("wishlist",wish);
+        // Only explicit public guild metadata; no raw records, profile, bank or chat.
+        var members=Child(records,"M");
+        var classes=Child(records,"L").Values.OfType<Dictionary<string,object?>>().Where(v=>Str(v,"cl").Length>0&&Str(v,"p").Length>0).GroupBy(v=>Str(v,"p"),StringComparer.OrdinalIgnoreCase).ToDictionary(v=>v.Key,v=>Str(v.OrderByDescending(x=>Num(x,"t")).First(),"cl"),StringComparer.OrdinalIgnoreCase);
+        var sightings=Child(records,"X").Values.OfType<Dictionary<string,object?>>().Where(v=>Str(v,"p").Length>0).GroupBy(v=>Str(v,"p"),StringComparer.OrdinalIgnoreCase).Select(v=>v.OrderByDescending(x=>Num(x,"t")).First());
+        Put("members",sightings.Select(v=>new GuildViewRow("Zuletzt erfasst",Safe(Str(v,"p")),Safe(Str(v,"z")),Num(v,"t"),0,Safe(classes.GetValueOrDefault(Str(v,"p"),""),32),Num(v,"lv"))));
+        return result;
+    }
+    internal static GinviteSnapshot? Read(string path,string guild,string realm,bool extraViews=false)
     {
         var root=SavedVariablesReader.Read(path);var guilds=Child(root,"guilds");
         var matches=guilds.Where(k=>k.Value is Dictionary<string,object?> && (string.Equals(k.Key,guild+"-"+realm,StringComparison.OrdinalIgnoreCase) || (realm.Equals("Forever",StringComparison.OrdinalIgnoreCase)&&k.Key.LastIndexOf('-')>=0&&string.Equals(k.Key[..k.Key.LastIndexOf('-')],guild,StringComparison.OrdinalIgnoreCase)))).ToList();
@@ -163,6 +197,6 @@ internal static class GinviteImporter
             if(spec.Length>100||spec.Any(char.IsControl))spec="";
             output.Add(new(name,level,role,spec));
         }
-        return output.Count is >0 and <=5000?new(1,guild,realm,stamp,output,ReadCrafters(Child(data,"records"))):null;
+        return output.Count is >0 and <=5000?new(1,guild,realm,stamp,output,ReadCrafters(Child(data,"records")),extraViews?ReadViews(data):null):null;
     }
 }
