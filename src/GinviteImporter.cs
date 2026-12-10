@@ -95,12 +95,52 @@ internal sealed class SavedVariablesReader
 }
 
 internal sealed record KnownCharacter(string name,int? level,string role,string specialization);
-internal sealed record GinviteSnapshot(int schemaVersion,string guild,string realm,long exportedAt,List<KnownCharacter> characters);
+internal sealed record KnownRecipe(int spellId,int itemId);
+internal sealed record KnownProfession(int professionId,string name,int skill,int maxSkill,List<KnownRecipe> recipes);
+internal sealed record Crafter(string name,long updatedAt,List<KnownProfession> professions);
+internal sealed record GinviteSnapshot(int schemaVersion,string guild,string realm,long exportedAt,List<KnownCharacter> characters,List<Crafter> crafters);
 internal static class GinviteImporter
 {
     static Dictionary<string,object?> Child(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is Dictionary<string,object?> map?map:new();
     static string Str(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is string s?s:"";
     static long Num(Dictionary<string,object?> d,string k)=>d.TryGetValue(k,out var v)&&v is long n?n:0;
+    // Ginvite records.K stores p[].i as comma-separated base36 spell:item pairs.
+    static int Decode36(string s)
+    {
+        if(s.Length is <1 or >7)throw new FormatException("Invalid recipe ID");
+        long value=0;
+        foreach(char ch in s.ToLowerInvariant()){
+            int d=ch is >= '0' and <= '9'?ch-'0':ch is >= 'a' and <= 'z'?ch-'a'+10:-1;
+            if(d<0)throw new FormatException("Invalid base36 recipe ID");
+            value=value*36+d;
+            if(value>int.MaxValue)throw new FormatException("Recipe ID too large");
+        }
+        return (int)value;
+    }
+    static List<Crafter> ReadCrafters(Dictionary<string,object?> records)
+    {
+        var result=new List<Crafter>();
+        foreach(var entry in Child(records,"K")){
+            string name=entry.Key;
+            if(string.IsNullOrWhiteSpace(name)||name.Length>200||name.Any(char.IsControl)||entry.Value is not Dictionary<string,object?> rec)continue;
+            long stamp=Num(rec,"t");if(stamp<=0)continue;
+            var profs=new List<KnownProfession>();
+            foreach(var value in Child(rec,"p").Values){
+                if(value is not Dictionary<string,object?> p)continue;
+                long id=Num(p,"l"),skill=Num(p,"s"),max=Num(p,"m");string label=Str(p,"n");
+                if(id is <1 or >100000||skill is <0 or >10000||max is <0 or >10000||label.Length>100||label.Any(char.IsControl))continue;
+                var recipes=new HashSet<KnownRecipe>();
+                foreach(string pair in Str(p,"i").Split(',',StringSplitOptions.RemoveEmptyEntries)){
+                    var parts=pair.Split(':');
+                    if(parts.Length!=2)continue;
+                    try{int spell=Decode36(parts[0]),item=Decode36(parts[1]);if(spell>0)recipes.Add(new(spell,item));}catch(FormatException){}
+                }
+                profs.Add(new((int)id,label,(int)skill,(int)max,recipes.OrderBy(x=>x.spellId).ThenBy(x=>x.itemId).ToList()));
+            }
+            if(profs.Count>0)result.Add(new(name,stamp,profs));
+        }
+        return result.OrderBy(x=>x.name,StringComparer.OrdinalIgnoreCase).ToList();
+    }
     internal static GinviteSnapshot? Read(string path,string guild,string realm)
     {
         var root=SavedVariablesReader.Read(path);var guilds=Child(root,"guilds");
@@ -119,6 +159,6 @@ internal static class GinviteImporter
             if(spec.Length>100||spec.Any(char.IsControl))spec="";
             output.Add(new(name,level,role,spec));
         }
-        return output.Count is >0 and <=5000?new(1,guild,realm,stamp,output):null;
+        return output.Count is >0 and <=5000?new(1,guild,realm,stamp,output,ReadCrafters(Child(data,"records"))):null;
     }
 }
