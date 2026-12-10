@@ -204,7 +204,7 @@ sealed class MainForm : Form
             req.Content=new StringContent(payload,Encoding.UTF8,"application/json");
             using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
             uploaded[latest.File]=hash;
-            ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} bekannte Charaktere";
+            ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} Charaktere · {latest.Data.crafters.Sum(c=>c.professions.Sum(p=>p.recipes.Count))} Rezeptzuordnungen";
         }catch(Exception e){ginviteState.Text="Ginvite: "+e.Message;}
     }
     async Task InstallAddon()
