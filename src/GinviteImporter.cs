@@ -104,7 +104,7 @@ internal static class GinviteImporter
     internal static GinviteSnapshot? Read(string path,string guild,string realm)
     {
         var root=SavedVariablesReader.Read(path);var guilds=Child(root,"guilds");
-        var matches=guilds.Where(k=>k.Value is Dictionary<string,object?> && (string.Equals(k.Key,guild+"-"+realm,StringComparison.OrdinalIgnoreCase) || (realm.Equals("Forever",StringComparison.OrdinalIgnoreCase)&&k.Key.StartsWith(guild+"-",StringComparison.OrdinalIgnoreCase)))).ToList();
+        var matches=guilds.Where(k=>k.Value is Dictionary<string,object?> && (string.Equals(k.Key,guild+"-"+realm,StringComparison.OrdinalIgnoreCase) || (realm.Equals("Forever",StringComparison.OrdinalIgnoreCase)&&k.Key.LastIndexOf('-')>=0&&string.Equals(k.Key[..k.Key.LastIndexOf('-')],guild,StringComparison.OrdinalIgnoreCase)))).ToList();
         if(matches.Count!=1)return null; // No guessing or importing another guild.
         var data=(Dictionary<string,object?>)matches[0].Value!;
         long stamp=Num(data,"seen");if(stamp<=0)return null;
