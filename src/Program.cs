@@ -1,0 +1,241 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+namespace Guildsync;
+static class Program
+{
+    [STAThread] static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        using var mutex = new Mutex(true, "Guildsync.Desktop.SingleInstance", out bool first);
+        if (!first) return;
+        Application.Run(new MainForm());
+    }
+}
+sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true, bool ImportGinvite = false);
+sealed class MainForm : Form
+{
+    const string Server = "https://guildsync.motrish.de";
+    static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Guildsync");
+    static readonly string ConfigPath = Path.Combine(Root, "settings.json");
+    static readonly Color Bg = Color.FromArgb(18,16,13), PanelColor = Color.FromArgb(34,29,22), Gold = Color.FromArgb(232,190,117), Fore = Color.FromArgb(239,234,225);
+    readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+    readonly HttpClient github = new() { Timeout = TimeSpan.FromSeconds(60) };
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 15000 };
+    readonly TextBox path = new(), token = new();
+    readonly Label state = new(), details = new(), guild = new(), addon = new();
+    readonly CheckBox startup = new(), tray = new(), ginvite = new();
+    readonly Label ginviteState = new();
+    readonly Button sync, install, save;
+    readonly NotifyIcon notify;
+    readonly Dictionary<string,string> uploaded = new(StringComparer.OrdinalIgnoreCase);
+    Config config = new();
+    bool working, closing;
+    string lastGuild = "";
+
+    public MainForm()
+    {
+        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(550, 740);
+        StartPosition = FormStartPosition.CenterScreen; BackColor = Bg; ForeColor = Fore;
+        Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount=1, RowCount=0, AutoScroll=true, BackColor=Bg };
+        Controls.Add(layout);
+        void Add(Control c, int height) { int i=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height)); c.Dock=DockStyle.Fill; layout.Controls.Add(c,0,i); }
+        Label Caption(string text) => new() { Text=text, ForeColor=Color.FromArgb(178,168,151), Font=new Font(Font.FontFamily,9), TextAlign=ContentAlignment.MiddleLeft };
+        Button MakeButton(string text, bool primary=false) => new() { Text=text, FlatStyle=FlatStyle.Flat, BackColor=primary?Gold:PanelColor, ForeColor=primary?Bg:Fore, Cursor=Cursors.Hand, Margin=new Padding(0,4,0,4) };
+        Add(new Label { Text="GUILDSYNC", ForeColor=Gold, Font=new Font("Georgia",24,FontStyle.Bold), TextAlign=ContentAlignment.MiddleLeft },55);
+        Add(Caption("WOW FOREVER   /   DESKTOP CLIENT 0.3"),28);
+        state.Text="Bereit"; state.Font=new Font(Font.FontFamily,16,FontStyle.Bold); state.ForeColor=Gold; Add(state,44);
+        details.Text="Warte auf Einrichtung."; details.ForeColor=Fore; Add(details,52);
+        guild.Text="Gilde: nicht verbunden"; Add(guild,32);
+        Add(Caption("WORLD OF WARCRAFT · INSTALLATIONSORDNER"),25);
+        var pathRow=new TableLayoutPanel {ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
+        path.BackColor=PanelColor;path.ForeColor=Fore;path.BorderStyle=BorderStyle.FixedSingle;path.Dock=DockStyle.Fill;
+        var browse=MakeButton("…");browse.Dock=DockStyle.Fill;
+        browse.Click+=(_,_)=>{using var dlg=new FolderBrowserDialog{Description="WoW _forever_ Ordner auswählen",SelectedPath=Directory.Exists(path.Text)?path.Text:""};if(dlg.ShowDialog()==DialogResult.OK)path.Text=dlg.SelectedPath;};
+        pathRow.Controls.Add(path,0,0);pathRow.Controls.Add(browse,1,0);Add(pathRow,36);
+        Add(Caption("UPLOAD-KEY DER GILDE"),25);
+        token.UseSystemPasswordChar=true;token.BackColor=PanelColor;token.ForeColor=Fore;token.BorderStyle=BorderStyle.FixedSingle;Add(token,32);
+        startup.Text="Mit Windows starten";startup.ForeColor=Fore;Add(startup,30);
+        tray.Text="Beim Schließen in den Systemtray minimieren";tray.ForeColor=Fore;Add(tray,30);
+        ginvite.Text="Ginvite-Charakterdaten synchronisieren";ginvite.ForeColor=Fore;Add(ginvite,30);
+        ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(178,168,151);Add(ginviteState,32);
+        save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(save,46);
+        sync=MakeButton("Jetzt synchronisieren");sync.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(sync,44);
+        install=MakeButton("Addon über GitHub installieren / aktualisieren");install.Click+=async(_,_)=>await InstallAddon();Add(install,44);
+        Add(addon,30);
+        var link=new LinkLabel {Text="Website öffnen     ·     Client-Updates auf GitHub",LinkColor=Gold,ActiveLinkColor=Fore,TextAlign=ContentAlignment.MiddleLeft};
+        link.Links.Clear();link.Links.Add(0,14,Server);link.Links.Add(22,25,"https://github.com/Motrish/Guildsync_Sync/releases");
+        link.LinkClicked+=(_,e)=>Open(e.Link?.LinkData?.ToString()??Server);Add(link,35);
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Öffnen",null,(_,_)=>ShowWindow());
+        menu.Items.Add("Synchronisieren",null,async(_,_)=>await Sync(true));
+        menu.Items.Add("Beenden",null,(_,_)=>{closing=true;Close();});
+        notify=new NotifyIcon{Icon=SystemIcons.Application,Text="Guildsync",ContextMenuStrip=menu,Visible=true};
+        notify.DoubleClick+=(_,_)=>ShowWindow();
+        FormClosing+=(_,e)=>{if(!closing && config.Tray && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
+        FormClosed+=(_,_)=>{timer.Stop();notify.Visible=false;notify.Dispose();http.Dispose();github.Dispose();};
+        timer.Tick+=async(_,_)=>await Sync(false);
+        Shown+=async(_,_)=>{LoadConfig();timer.Start();if(Environment.GetCommandLineArgs().Contains("--tray"))Hide();await Sync(false);};
+    }
+    void ShowWindow(){Show();WindowState=FormWindowState.Normal;Activate();}
+    static void Open(string url)=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
+    void Report(string headline,string message,bool ok=false){state.Text=headline;state.ForeColor=ok?Color.LightGreen:Gold;details.Text=message;}
+    static string Protect(string value)=>Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser));
+    static string Unprotect(string value)=>Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(value),null,DataProtectionScope.CurrentUser));
+    static string ResolveRoot(string value)
+    {
+        if(string.IsNullOrWhiteSpace(value))throw new IOException("WoW-Ordner fehlt.");
+        string full=Path.GetFullPath(value.Trim());
+        if(Directory.Exists(Path.Combine(full,"_forever_","Interface")))full=Path.Combine(full,"_forever_");
+        if(!Directory.Exists(Path.Combine(full,"Interface")))throw new IOException("Kein WoW-Interface-Ordner gefunden.");
+        return full;
+    }
+    void LoadConfig()
+    {
+        try{
+            if(File.Exists(ConfigPath))config=JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath))??new();
+            path.Text=config.WowPath; token.Text=config.ProtectedKey.Length>0?Unprotect(config.ProtectedKey):"";
+            startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;UpdateAddonLabel();
+        }catch(Exception e){Report("Konfiguration prüfen",e.Message);}
+    }
+    bool Save()
+    {
+        try{
+            string wow=ResolveRoot(path.Text);string key=token.Text.Trim();
+            if(!key.StartsWith("gsu_",StringComparison.Ordinal)||key.Length<30)throw new IOException("Gültigen Upload-Key (gsu_) aus der Gildenverwaltung eingeben.");
+            var next=new Config(wow,Protect(key),startup.Checked,tray.Checked,ginvite.Checked);
+            Directory.CreateDirectory(Root);File.WriteAllText(ConfigPath+".tmp",JsonSerializer.Serialize(next));File.Move(ConfigPath+".tmp",ConfigPath,true);
+            config=next;path.Text=wow;
+            using var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
+            if(config.Autostart)run?.SetValue("Guildsync","\""+Environment.ProcessPath+"\" --tray");else run?.DeleteValue("Guildsync",false);
+            uploaded.Clear();UpdateAddonLabel();return true;
+        }catch(Exception e){Report("Einstellungen prüfen",e.Message);return false;}
+    }
+    void UpdateAddonLabel()=>addon.Text=File.Exists(Path.Combine(path.Text,"Interface","AddOns","Guildsync","Guildsync.toc"))?"Addon: installiert":"Addon: nicht installiert";
+    static string ReadPayload(string file)
+    {
+        var info=new FileInfo(file);
+        if(info.Length>5*1024*1024)throw new IOException("Exportdatei zu groß.");
+        string raw=File.ReadAllText(file,Encoding.UTF8);
+        var match=Regex.Match(raw,@"\[""payload""\]\s*=\s*""((?:\\.|[^""\\])*)""",RegexOptions.Singleline,TimeSpan.FromSeconds(2));
+        if(!match.Success)throw new IOException("Kein Guildsync-Export gefunden.");
+        string s=match.Groups[1].Value;var b=new StringBuilder();
+        for(int i=0;i<s.Length;i++){
+            char ch=s[i];if(ch!='\\'){b.Append(ch);continue;}
+            if(++i>=s.Length)throw new IOException("Unvollständige Lua-Zeichenfolge.");
+            ch=s[i];
+            if(ch is >= '0' and <= '9'){int v=ch-'0';for(int j=0;j<2&&i+1<s.Length&&s[i+1] is >= '0' and <= '9';j++)v=v*10+s[++i]-'0';if(v>255)throw new IOException("Ungültiges Lua-Escape.");b.Append((char)v);}
+            else b.Append(ch switch{'n'=>'\n','r'=>'\r','t'=>'\t','"'=>'"','\\'=>'\\',_=>throw new IOException("Unbekanntes Lua-Escape.")});
+        }
+        return b.ToString();
+    }
+    HttpRequestMessage Request(HttpMethod method,string route,string key)
+    {
+        var r=new HttpRequestMessage(method,Server+route);r.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);return r;
+    }
+    async Task Sync(bool force)
+    {
+        if(working||config.ProtectedKey.Length==0)return;
+        working=true;sync.Enabled=false;save.Enabled=false;install.Enabled=false;
+        try{
+            string key=Unprotect(config.ProtectedKey);
+            using var statusRequest=Request(HttpMethod.Get,"/api/v1/sync/status",key);
+            using var statusResponse=await http.SendAsync(statusRequest);statusResponse.EnsureSuccessStatusCode();
+            using var status=JsonDocument.Parse(await statusResponse.Content.ReadAsStringAsync());
+            string expectedGuild=status.RootElement.GetProperty("guild").GetString()??"";
+            string realm=status.RootElement.GetProperty("realm").GetString()??"";
+            if(lastGuild!=expectedGuild){uploaded.Clear();lastGuild=expectedGuild;}
+            guild.Text=$"Gilde: {expectedGuild} · {realm}";
+            string accounts=Path.Combine(config.WowPath,"WTF","Account");
+            if(!Directory.Exists(accounts)){Report("Warte auf WoW","Noch keine Account-Daten vorhanden.");return;}
+            await SyncGinvite(accounts,expectedGuild,realm,key,force);
+            var files=Directory.EnumerateDirectories(accounts).Select(x=>Path.Combine(x,"SavedVariables","Guildsync.lua")).Where(File.Exists);
+            var candidates=new List<(string File,string Payload,long Timestamp,int Events,int Participants)>();
+            foreach(string file in files){
+                try{
+                    string payload=ReadPayload(file);using var doc=JsonDocument.Parse(payload);var o=doc.RootElement;
+                    if(o.GetProperty("schemaVersion").GetInt32()!=1||!string.Equals(o.GetProperty("guild").GetString(),expectedGuild,StringComparison.OrdinalIgnoreCase)||!string.Equals(o.GetProperty("realm").GetString(),realm,StringComparison.OrdinalIgnoreCase))continue;
+                    var events=o.GetProperty("events");int participants=events.EnumerateArray().Sum(e=>e.TryGetProperty("participants",out var p)&&p.ValueKind==JsonValueKind.Array?p.GetArrayLength():0);
+                    candidates.Add((file,payload,o.GetProperty("exportedAt").GetInt64(),events.GetArrayLength(),participants));
+                }catch(Exception e) when(e is IOException or JsonException or InvalidOperationException or KeyNotFoundException or UnauthorizedAccessException){continue;}
+            }
+            if(candidates.Count==0){Report("Warte auf Export","Keine passende SavedVariables-Datei. WoW nach abgeschlossenem Scan normal verlassen.");return;}
+            var candidate=candidates.OrderByDescending(c=>c.Timestamp).First();
+            string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate.Payload)));
+            if(!force&&uploaded.TryGetValue(candidate.File,out var prev)&&prev==hash)return;
+            using var req=Request(HttpMethod.Post,"/api/v1/sync/calendar",key);
+            req.Content=new StringContent(candidate.Payload,Encoding.UTF8,"application/json");
+            using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
+            using var result=JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            uploaded[candidate.File]=hash;
+            bool accepted=result.RootElement.GetProperty("accepted").GetBoolean();
+            Report(accepted?"Synchronisiert":"Server bereits aktuell",$"{candidate.Events} Termine · {candidate.Participants} Teilnehmereinträge\nGeprüft: {DateTime.Now:HH:mm:ss}",true);
+        }catch(Exception e){Report("Synchronisation fehlgeschlagen",e.Message);}
+        finally{working=false;sync.Enabled=true;save.Enabled=true;install.Enabled=true;}
+    }
+    async Task SyncGinvite(string accounts,string expectedGuild,string realm,string key,bool force)
+    {
+        if(!config.ImportGinvite){ginviteState.Text="Ginvite: deaktiviert";return;}
+        try{
+            var candidates=new List<(string File,GinviteSnapshot Data)>();
+            // Parse only explicitly enabled files and send the scoped, allow-listed DTO.
+            foreach(string account in Directory.EnumerateDirectories(accounts)){
+                string file=Path.Combine(account,"SavedVariables","GinviteGuildOS.lua");
+                if(!File.Exists(file))continue;
+                try{
+                    var data=await Task.Run(()=>GinviteImporter.Read(file,expectedGuild,realm));
+                    if(data is not null)candidates.Add((file,data));
+                }catch(Exception e) when(e is IOException or FormatException or UnauthorizedAccessException){ginviteState.Text="Ginvite: Datei nicht lesbar"; }
+            }
+            if(candidates.Count==0){ginviteState.Text="Ginvite: keine eindeutigen Gildendaten";return;}
+            var latest=candidates.OrderByDescending(c=>c.Data.exportedAt).First();
+            string payload=JsonSerializer.Serialize(latest.Data);
+            string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+            if(!force&&uploaded.TryGetValue(latest.File,out var prev)&&prev==hash)return;
+            using var req=Request(HttpMethod.Post,"/api/v1/sync/ginvite",key);
+            req.Content=new StringContent(payload,Encoding.UTF8,"application/json");
+            using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
+            uploaded[latest.File]=hash;
+            ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} bekannte Charaktere";
+        }catch(Exception e){ginviteState.Text="Ginvite: "+e.Message;}
+    }
+    async Task InstallAddon()
+    {
+        if(working)return;
+        if(Process.GetProcessesByName("Wow").Length>0||Process.GetProcessesByName("WowClassic").Length>0){Report("WoW schließen","Addon-Updates bitte nur bei geschlossenem Spiel installieren.");return;}
+        working=true;install.Enabled=false;save.Enabled=false;sync.Enabled=false;
+        try{
+            string wow=ResolveRoot(path.Text);
+            Report("Addon-Update","Lade Guildsync aus dem offiziellen GitHub-Repository.");
+            using var res=await github.GetAsync("https://github.com/Motrish/Guildsync_Addon/archive/refs/heads/main.zip",HttpCompletionOption.ResponseHeadersRead);
+            res.EnsureSuccessStatusCode();
+            using var input=await res.Content.ReadAsStreamAsync();using var ms=new MemoryStream();var buffer=new byte[8192];int n;
+            while((n=await input.ReadAsync(buffer))>0){if(ms.Length+n>10*1024*1024)throw new IOException("Addon-Archiv zu groß.");ms.Write(buffer,0,n);}
+            ms.Position=0;using var zip=new ZipArchive(ms);
+            string dest=Path.Combine(wow,"Interface","AddOns","Guildsync");
+            string staging=Path.Combine(Path.GetDirectoryName(dest)!,".guildsync-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(staging);
+            try{
+                foreach(var name in new[]{"Guildsync.toc","Guildsync.lua"}){
+                    var e=zip.Entries.SingleOrDefault(x=>x.FullName.EndsWith("/Guildsync/"+name,StringComparison.Ordinal))??throw new IOException("Addon-Datei fehlt: "+name);
+                    if(e.Length>2*1024*1024)throw new IOException("Addon-Datei zu groß.");
+                    e.ExtractToFile(Path.Combine(staging,name));
+                }
+                string backup=dest+".backup";
+                if(Directory.Exists(backup))Directory.Delete(backup,true);
+                if(Directory.Exists(dest))Directory.Move(dest,backup);
+                try{Directory.Move(staging,dest);}catch{if(Directory.Exists(backup)&&!Directory.Exists(dest))Directory.Move(backup,dest);throw;}
+                UpdateAddonLabel();Report("Addon installiert","Starte WoW neu. Die vorherige Version wurde ggf. gesichert.",true);
+            }finally{if(Directory.Exists(staging))Directory.Delete(staging,true);}
+        }catch(Exception e){Report("Addon-Update fehlgeschlagen",e.Message);}
+        finally{working=false;install.Enabled=true;save.Enabled=true;sync.Enabled=true;}
+    }
+}
