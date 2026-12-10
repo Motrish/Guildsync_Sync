@@ -20,3 +20,6 @@ The legacy PowerShell uploader remains for compatibility and supports a guild-sc
 
 Server: https://github.com/Motrish/Guildsync_Server
 Addon: https://github.com/Motrish/Guildsync_Addon
+
+## Recipe directory (0.3.1)
+When Ginvite synchronization is enabled, known professions, skill/max skill, craftable item/spell pairs and itemless enchant spells are extracted from records.K and uploaded alongside character metadata. No extra addon or setup is necessary. A guild-specific recipe directory is available on the updated server. The game must write the updated Ginvite SavedVariables file on logout or reload. Each crafter's record timestamp is used independently to prevent older uploads overwriting newer records.
