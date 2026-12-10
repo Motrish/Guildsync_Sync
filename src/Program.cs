@@ -18,7 +18,7 @@ static class Program
         Application.Run(new MainForm());
     }
 }
-sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true, bool ImportGinvite = false);
+sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true, bool ImportGinvite = false, bool ImportGuildViews = false);
 sealed class MainForm : Form
 {
     const string Server = "https://guildsync.motrish.de";
@@ -30,7 +30,7 @@ sealed class MainForm : Form
     readonly System.Windows.Forms.Timer timer = new() { Interval = 15000 };
     readonly TextBox path = new(), token = new();
     readonly Label state = new(), details = new(), guild = new(), addon = new();
-    readonly CheckBox startup = new(), tray = new(), ginvite = new();
+    readonly CheckBox startup = new(), tray = new(), ginvite = new(), guildViews = new();
     readonly Label ginviteState = new();
     readonly Button sync, install, save;
     readonly NotifyIcon notify;
@@ -41,7 +41,7 @@ sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(550, 740);
+        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(550, 790);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Bg; ForeColor = Fore;
         Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount=1, RowCount=0, AutoScroll=true, BackColor=Bg };
@@ -66,6 +66,7 @@ sealed class MainForm : Form
         startup.Text="Mit Windows starten";startup.ForeColor=Fore;Add(startup,30);
         tray.Text="Beim Schließen in den Systemtray minimieren";tray.ForeColor=Fore;Add(tray,30);
         ginvite.Text="Ginvite-Charakterdaten synchronisieren";ginvite.ForeColor=Fore;Add(ginvite,30);
+        guildViews.Text="Weitere Ginvite-Gildenansichten importieren";guildViews.ForeColor=Fore;Add(guildViews,30);
         ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(178,168,151);Add(ginviteState,32);
         save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(save,46);
         sync=MakeButton("Jetzt synchronisieren");sync.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(sync,44);
@@ -103,7 +104,7 @@ sealed class MainForm : Form
         try{
             if(File.Exists(ConfigPath))config=JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath))??new();
             path.Text=config.WowPath; token.Text=config.ProtectedKey.Length>0?Unprotect(config.ProtectedKey):"";
-            startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;UpdateAddonLabel();
+            startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;guildViews.Checked=config.ImportGuildViews;UpdateAddonLabel();
         }catch(Exception e){Report("Konfiguration prüfen",e.Message);}
     }
     bool Save()
@@ -111,7 +112,7 @@ sealed class MainForm : Form
         try{
             string wow=ResolveRoot(path.Text);string key=token.Text.Trim();
             if(!key.StartsWith("gsu_",StringComparison.Ordinal)||key.Length<30)throw new IOException("Gültigen Upload-Key (gsu_) aus der Gildenverwaltung eingeben.");
-            var next=new Config(wow,Protect(key),startup.Checked,tray.Checked,ginvite.Checked);
+            var next=new Config(wow,Protect(key),startup.Checked,tray.Checked,ginvite.Checked,guildViews.Checked);
             Directory.CreateDirectory(Root);File.WriteAllText(ConfigPath+".tmp",JsonSerializer.Serialize(next));File.Move(ConfigPath+".tmp",ConfigPath,true);
             config=next;path.Text=wow;
             using var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
@@ -191,7 +192,7 @@ sealed class MainForm : Form
                 string file=Path.Combine(account,"SavedVariables","GinviteGuildOS.lua");
                 if(!File.Exists(file))continue;
                 try{
-                    var data=await Task.Run(()=>GinviteImporter.Read(file,expectedGuild,realm));
+                    var data=await Task.Run(()=>GinviteImporter.Read(file,expectedGuild,realm,config.ImportGuildViews));
                     if(data is not null)candidates.Add((file,data));
                 }catch(Exception e) when(e is IOException or FormatException or UnauthorizedAccessException){ginviteState.Text="Ginvite: Datei nicht lesbar"; }
             }
