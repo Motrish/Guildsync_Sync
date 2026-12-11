@@ -26,7 +26,7 @@ sealed partial class MainForm
     bool dialogOpen;
     int selectedTab;
     static readonly Color Muted=Color.FromArgb(158,176,195);
-    static IEnumerable<string> Keys(Config c)=>
+    static IEnumerable<string> ConfiguredKeys(Config c)=>
         new[]{c.ProtectedKey}.Concat(c.AdditionalKeys??Array.Empty<string>()).Where(k=>!string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.Ordinal);
     static Label LabelFor(string text,int size=10,bool bold=false,Color? color=null)=>new()
     {Text=text,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular),ForeColor=color??Fore,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Margin=new Padding(0,2,0,2)};
@@ -119,7 +119,7 @@ sealed partial class MainForm
         Icon=brandIcon;
         var menu=new ContextMenuStrip();menu.Items.Add("Öffnen",null,(_,_)=>ShowWindow());menu.Items.Add("Synchronisieren",null,async(_,_)=>await Sync(true));menu.Items.Add("Beenden",null,(_,_)=>{closing=true;Close();});
         notify=new NotifyIcon{Icon=brandIcon,Text="Guildwatch",ContextMenuStrip=menu,Visible=true};
-        notify.MouseClick+=(_,e)=>{if(e.Button==MouseButtons.Left){if(Visible&&ContainsFocus)Hide();else ShowWindow();}};
+        notify.MouseClick+=(_,e)=>{if(e.Button==MouseButtons.Left){ShowWindow();}};
         Deactivate+=(_,_)=>{if(!dialogOpen&&!closing&&Visible)Hide();};
         FormClosing+=(_,e)=>{if(!closing&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
         FormClosed+=(_,_)=>{timer.Stop();notify.Visible=false;notify.Dispose();http.Dispose();github.Dispose();brandIcon?.Dispose();emblem.Image?.Dispose();};
@@ -136,8 +136,8 @@ sealed partial class MainForm
         if(area.Top>bounds.Top)y=area.Top+10;
         if(area.Left>bounds.Left)x=area.Left+10;
         if(area.Width<Width)x=area.Left;if(area.Height<Height)y=area.Top;
-        Location=new Point(Math.Max(area.Left,x),Math.Max(area.Top,y));
-        SelectTab(Keys(config).Any()?0:1);Show();WindowState=FormWindowState.Normal;Activate();
+        Location=new Point(Math.Clamp(x,area.Left,Math.Max(area.Left,area.Right-Width)),Math.Clamp(y,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+        SelectTab(ConfiguredKeys(config).Any()?0:1);Show();WindowState=FormWindowState.Normal;Activate();
     }
     void AddPendingKey()
     {
@@ -148,16 +148,17 @@ sealed partial class MainForm
     }
     void RefreshKeyList()
     {
-        keyList.Items.Clear();
+        int selected=keyList.SelectedIndex;keyList.Items.Clear();
         for(int i=0;i<pendingKeys.Count;i++){
             string key=pendingKeys[i];string name=connections.TryGetValue(key,out var c)&&c.Name.Length>0?c.Name:"Gildenverbindung "+(i+1);
             keyList.Items.Add(name+"  ·  Schlüssel geschützt");
         }
+        if(selected>=0&&selected<keyList.Items.Count)keyList.SelectedIndex=selected;
     }
     void ResizeCards(){foreach(Control card in cards.Controls)card.Width=Math.Max(100,cards.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-4);}
     void RefreshGuildCards()
     {
-        var keys=Keys(config).ToArray();
+        var keys=ConfiguredKeys(config).ToArray();
         foreach(var key in connections.Keys.Where(k=>!keys.Contains(k)).ToArray())connections.Remove(key);
         var current=keys.Select(k=>connections.TryGetValue(k,out var c)?c:null).ToArray();
         var last=current.Select(c=>c?.LastSync).Concat(current.Select(c=>c?.LastGinvite)).Max();
