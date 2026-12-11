@@ -73,6 +73,25 @@ internal static class AutoUpdater
             return true;
         }catch{try{Directory.Delete(staging,true);}catch{}throw;}
     }
+    static void Swap(string source,string target,string backup)
+    {
+        string next=target+".new-"+Guid.NewGuid().ToString("N");
+        try{File.Copy(source,next);File.Replace(next,target,backup);}finally{if(File.Exists(next))File.Delete(next);}
+    }
+    internal static bool SelfTest()
+    {
+        if(Build<=0||!Regex.IsMatch(Commit,@"^[a-f0-9]{40}$"))return false;
+        string folder=Path.Combine(Path.GetTempPath(),"guildsync-test-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try{
+            string a=Path.Combine(folder,"new"),b=Path.Combine(folder,"current"),backup=b+".previous";
+            File.WriteAllText(a,"new");File.WriteAllText(b,"old");File.WriteAllText(backup,"older");
+            Swap(a,b,backup);
+            if(File.ReadAllText(b)!="new"||File.ReadAllText(backup)!="old")return false;
+            File.Copy(backup,b,true);
+            return File.ReadAllText(b)=="old";
+        }catch{return false;}finally{try{Directory.Delete(folder,true);}catch{}}
+    }
     internal static void Apply(string[] args)
     {
         string? backup=null,target=null;bool replaced=false,oldExited=false;
@@ -85,8 +104,8 @@ internal static class AutoUpdater
             using(var f=File.OpenRead(source))if(!Convert.ToHexString(SHA256.HashData(f)).Equals(args[3],StringComparison.OrdinalIgnoreCase))throw new IOException("Prüfsumme ungültig.");
             try{using var old=Process.GetProcessById(pid);if(!old.WaitForExit(60000))throw new IOException("Guildsync wurde nicht beendet.");}catch(ArgumentException){}
             oldExited=true;
-            backup=target+".previous";string next=target+".new-"+Guid.NewGuid().ToString("N");
-            try{File.Copy(source,next);File.Replace(next,target,backup);replaced=true;}finally{if(File.Exists(next))File.Delete(next);}
+            backup=target+".previous";
+            Swap(source,target,backup);replaced=true;
             using var app=Process.Start(new ProcessStartInfo(target,"--tray"){UseShellExecute=false})??throw new IOException("Neustart fehlgeschlagen.");
             if(app.WaitForExit(8000))throw new IOException("Neue Version wurde vorzeitig beendet.");
             try{File.Delete(FailedFile);}catch{}
