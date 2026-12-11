@@ -27,7 +27,7 @@ sealed class MainForm : Form
     const string Server = "https://guildsync.motrish.de";
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Guildsync");
     static readonly string ConfigPath = Path.Combine(Root, "settings.json");
-    static readonly Color Bg = Color.FromArgb(18,16,13), PanelColor = Color.FromArgb(34,29,22), Gold = Color.FromArgb(232,190,117), Fore = Color.FromArgb(239,234,225);
+    static readonly Color Bg = Color.FromArgb(11,23,39), PanelColor = Color.FromArgb(20,41,66), Gold = Color.FromArgb(230,187,101), Fore = Color.FromArgb(226,233,241);
     readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
     readonly HttpClient github = new() { Timeout = TimeSpan.FromSeconds(60) };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 15000 };
@@ -46,15 +46,15 @@ sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(580, 900);
+        Text = "Guildwatch | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(580, 900);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Bg; ForeColor = Fore;
         Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount=1, RowCount=0, AutoScroll=true, BackColor=Bg };
         Controls.Add(layout);
         void Add(Control c, int height) { int i=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height)); c.Dock=DockStyle.Fill; layout.Controls.Add(c,0,i); }
-        Label Caption(string text) => new() { Text=text, ForeColor=Color.FromArgb(178,168,151), Font=new Font(Font.FontFamily,9), TextAlign=ContentAlignment.MiddleLeft };
+        Label Caption(string text) => new() { Text=text, ForeColor=Color.FromArgb(165,183,201), Font=new Font(Font.FontFamily,9), TextAlign=ContentAlignment.MiddleLeft };
         Button MakeButton(string text, bool primary=false) => new() { Text=text, FlatStyle=FlatStyle.Flat, BackColor=primary?Gold:PanelColor, ForeColor=primary?Bg:Fore, Cursor=Cursors.Hand, Margin=new Padding(0,4,0,4) };
-        Add(new Label { Text="GUILDSYNC", ForeColor=Gold, Font=new Font("Georgia",24,FontStyle.Bold), TextAlign=ContentAlignment.MiddleLeft },55);
+        Add(new Label { Text="GUILDWATCH", ForeColor=Gold, Font=new Font("Georgia",24,FontStyle.Bold), TextAlign=ContentAlignment.MiddleLeft },55);
         Add(Caption("WOW FOREVER / DESKTOP CLIENT "+Application.ProductVersion.Split('+')[0]+" · Build "+AutoUpdater.Build),28);
         state.Text="Bereit"; state.Font=new Font(Font.FontFamily,16,FontStyle.Bold); state.ForeColor=Gold; Add(state,44);
         details.Text="Warte auf Einrichtung."; details.ForeColor=Fore; Add(details,52);
@@ -73,23 +73,23 @@ sealed class MainForm : Form
         tray.Text="Beim Schließen in den Systemtray minimieren";tray.ForeColor=Fore;Add(tray,30);
         ginvite.Text="Ginvite: Charaktere, Berufe und Rezepte";ginvite.ForeColor=Fore;Add(ginvite,30);
         guildViews.Text="Ginvite: News, Gruppen, Loot, Erfolge und Wunschlisten";guildViews.ForeColor=Fore;Add(guildViews,30);
-        ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(178,168,151);Add(ginviteState,32);
+        ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(165,183,201);Add(ginviteState,32);
         autoClient.Text="Sync-Client automatisch aktualisieren";autoClient.ForeColor=Fore;Add(autoClient,30);
         autoAddon.Text="WoW-Addon automatisch aktualisieren (WoW geschlossen)";autoAddon.ForeColor=Fore;Add(autoAddon,34);
-        updateState.Text="Updates: noch nicht geprüft";updateState.ForeColor=Color.FromArgb(178,168,151);Add(updateState,42);
+        updateState.Text="Updates: noch nicht geprüft";updateState.ForeColor=Color.FromArgb(165,183,201);Add(updateState,42);
         var check=MakeButton("Jetzt nach Updates suchen");check.Click+=async(_,_)=>await CheckUpdates(true);Add(check,42);
         save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save()){await Sync(true);await CheckUpdates(false);}};Add(save,46);
         sync=MakeButton("Jetzt synchronisieren");sync.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(sync,44);
         install=MakeButton("Addon über GitHub installieren / aktualisieren");install.Click+=async(_,_)=>await InstallAddon();Add(install,44);
         Add(addon,30);
         var link=new LinkLabel {Text="Website öffnen     ·     Client-Updates auf GitHub",LinkColor=Gold,ActiveLinkColor=Fore,TextAlign=ContentAlignment.MiddleLeft};
-        link.Links.Clear();link.Links.Add(0,14,Server);link.Links.Add(22,25,"https://github.com/Motrish/Guildsync_Sync/releases");
+        link.Links.Clear();link.Links.Add(0,14,Server);link.Links.Add(22,25,"https://github.com/Motrish/Guildwatch_Sync/releases");
         link.LinkClicked+=(_,e)=>Open(e.Link?.LinkData?.ToString()??Server);Add(link,35);
         var menu=new ContextMenuStrip();
         menu.Items.Add("Öffnen",null,(_,_)=>ShowWindow());
         menu.Items.Add("Synchronisieren",null,async(_,_)=>await Sync(true));
         menu.Items.Add("Beenden",null,(_,_)=>{closing=true;Close();});
-        notify=new NotifyIcon{Icon=SystemIcons.Application,Text="Guildsync",ContextMenuStrip=menu,Visible=true};
+        notify=new NotifyIcon{Icon=SystemIcons.Application,Text="Guildwatch",ContextMenuStrip=menu,Visible=true};
         notify.DoubleClick+=(_,_)=>ShowWindow();
         FormClosing+=(_,e)=>{if(!closing && config.Tray && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
         FormClosed+=(_,_)=>{timer.Stop();notify.Visible=false;notify.Dispose();http.Dispose();github.Dispose();};
@@ -142,7 +142,7 @@ sealed class MainForm : Form
         if(info.Length>5*1024*1024)throw new IOException("Exportdatei zu groß.");
         string raw=File.ReadAllText(file,Encoding.UTF8);
         var match=Regex.Match(raw,@"\[""payload""\]\s*=\s*""((?:\\.|[^""\\])*)""",RegexOptions.Singleline,TimeSpan.FromSeconds(2));
-        if(!match.Success)throw new IOException("Kein Guildsync-Export gefunden.");
+        if(!match.Success)throw new IOException("Kein Guildwatch-Export gefunden.");
         string s=match.Groups[1].Value;var b=new StringBuilder();
         for(int i=0;i<s.Length;i++){
             char ch=s[i];if(ch!='\\'){b.Append(ch);continue;}
@@ -280,7 +280,7 @@ sealed class MainForm : Form
         string? download=null;
         try{
             string wow=ResolveRoot(automatic?config.WowPath:path.Text);
-            var release=await AutoUpdater.Latest(github,"Guildsync_Addon");
+            var release=await AutoUpdater.Latest(github,"Guildwatch_Addon");
             string dest=Path.Combine(wow,"Interface","AddOns","Guildsync");
             string marker=Path.Combine(dest,".guildsync-release");
             if(File.Exists(marker)&&File.Exists(Path.Combine(dest,"Guildsync.toc"))&&File.Exists(Path.Combine(dest,"Guildsync.lua"))){

@@ -25,9 +25,9 @@ internal static class AutoUpdater
     }
     internal static async Task<UpdateRelease> Latest(HttpClient http,string repo)
     {
-        if(repo!="Guildsync_Sync"&&repo!="Guildsync_Addon")throw new ArgumentException("Unknown repository");
+        if(repo!="Guildwatch_Sync"&&repo!="Guildwatch_Addon")throw new ArgumentException("Unknown repository");
         using var req=new HttpRequestMessage(HttpMethod.Get,$"https://api.github.com/repos/Motrish/{repo}/releases/latest");
-        req.Headers.UserAgent.ParseAdd("Guildsync-AutoUpdate/1.0");req.Headers.Accept.ParseAdd("application/vnd.github+json");
+        req.Headers.UserAgent.ParseAdd("Guildwatch-AutoUpdate/1.0");req.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync());
         string tag=doc.RootElement.GetProperty("tag_name").GetString()??"";
@@ -37,7 +37,7 @@ internal static class AutoUpdater
     }
     internal static async Task<string> Download(HttpClient http,UpdateRelease release,string name,string path,long maximum)
     {
-        if((release.Repository,name) is not ("Guildsync_Sync","Guildsync.exe") and not ("Guildsync_Addon","Guildsync.zip"))throw new ArgumentException("Unknown asset");
+        if((release.Repository,name) is not ("Guildwatch_Sync","Guildsync.exe") and not ("Guildwatch_Addon","Guildsync.zip"))throw new ArgumentException("Unknown asset");
         string url=$"https://github.com/Motrish/{release.Repository}/releases/download/{release.Tag}/{name}";
         using var hashResponse=await http.GetAsync(url+".sha256");hashResponse.EnsureSuccessStatusCode();
         string hash=(await hashResponse.Content.ReadAsStringAsync()).Trim().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??"";
@@ -57,7 +57,7 @@ internal static class AutoUpdater
     }
     internal static async Task<bool> PrepareClient(HttpClient http)
     {
-        var release=await Latest(http,"Guildsync_Sync");
+        var release=await Latest(http,"Guildwatch_Sync");
         if(release.Commit==Commit||release.Build<=Build)return false;
         if(File.Exists(FailedFile)&&File.ReadAllText(FailedFile).Trim()==release.Commit)throw new IOException("Vorheriges Update fehlgeschlagen; warte auf einen neuen GitHub-Build.");
         string target=Environment.ProcessPath??throw new IOException("EXE-Pfad unbekannt.");

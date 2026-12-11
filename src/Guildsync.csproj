@@ -8,6 +8,9 @@
     <Nullable>enable</Nullable>
     <Version>0.5.0</Version>
     <AssemblyName>Guildsync</AssemblyName>
+    <Product>Guildwatch</Product>
+    <Title>Guildwatch</Title>
+    <Description>Guildwatch desktop synchronization client</Description>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" /></ItemGroup>
   <ItemGroup>
