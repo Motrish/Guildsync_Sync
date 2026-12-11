@@ -37,3 +37,6 @@ Every successful current-main push build publishes a GitHub Release with a commi
 
 ## Rebranding
 The visible product name is Guildwatch. The executable remains `Guildsync.exe` and the existing settings, DPAPI key, addon paths and updater metadata remain compatible. The GitHub update endpoints use the renamed repositories. Keep the existing server URL until the new domain is verified and deployed.
+
+## Tray dashboard
+Guildwatch opens as a frameless popup from its notification-area icon. Clicking outside or pressing Escape hides it without stopping sync; use the tray context menu or System tab to exit. The Overview lists guilds, realm identity, last successful upload in the current session, calendar counts and Ginvite status. Add or remove guild-specific upload keys on the Gilden tab and save. Existing single-key settings migrate automatically; additional keys use the same DPAPI protection. WoW folder and import options apply to all configured guilds, while each key has an isolated upload cache. Addon and System tabs contain installation, autostart and update options. The popup replaces the previous optional minimize-to-tray behavior.
