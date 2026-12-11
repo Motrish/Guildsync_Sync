@@ -34,7 +34,7 @@ sealed class MainForm : Form
     readonly TextBox path = new(), token = new();
     readonly Label state = new(), details = new(), guild = new(), addon = new();
     readonly CheckBox startup = new(), tray = new(), ginvite = new(), guildViews = new(), autoClient = new(), autoAddon = new();
-    readonly Label ginviteState = new(), updateState = new();
+    readonly Label ginviteState = new(), updateState = new(), realmState = new();
     DateTime nextUpdate = DateTime.MinValue;
     bool checkingUpdates;
     readonly Button sync, install, save;
@@ -46,7 +46,7 @@ sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(580, 880);
+        Text = "Guildsync | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(580, 900);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Bg; ForeColor = Fore;
         Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount=1, RowCount=0, AutoScroll=true, BackColor=Bg };
@@ -59,6 +59,7 @@ sealed class MainForm : Form
         state.Text="Bereit"; state.Font=new Font(Font.FontFamily,16,FontStyle.Bold); state.ForeColor=Gold; Add(state,44);
         details.Text="Warte auf Einrichtung."; details.ForeColor=Fore; Add(details,52);
         guild.Text="Gilde: nicht verbunden"; Add(guild,32);
+        realmState.Text="Region · Regelwerk · Fraktion: noch nicht erkannt";realmState.ForeColor=Gold;Add(realmState,36);
         Add(Caption("WORLD OF WARCRAFT · INSTALLATIONSORDNER"),25);
         var pathRow=new TableLayoutPanel {ColumnCount=2,RowCount=1,Margin=Padding.Empty};
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
@@ -156,6 +157,19 @@ sealed class MainForm : Form
     {
         var r=new HttpRequestMessage(method,Server+route);r.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);return r;
     }
+    static string ReadString(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
+    static string DetectedRealm(JsonElement e)
+    {
+        string region=ReadString(e,"region"),ruleset=ReadString(e,"ruleset"),faction=ReadString(e,"faction");
+        if(new[]{"EU","US","KR","TW","CN"}.Contains(region)&&new[]{"PvE","PvP","RP-PvE","RP-PvP","Hardcore"}.Contains(ruleset)&&new[]{"Alliance","Horde"}.Contains(faction))
+            return $"Forever:{region}:{ruleset}:{faction}";
+        return "";
+    }
+    void ShowRealm(string realm)
+    {
+        var p=realm.Split(':');
+        realmState.Text=p.Length==4&&p[0]=="Forever"?$"{p[1]} · {p[2]} · {(p[3]=="Alliance"?"Allianz":"Horde")}":"Region · Regelwerk · Fraktion: noch nicht erkannt";
+    }
     async Task Sync(bool force)
     {
         if(working||config.ProtectedKey.Length==0)return;
@@ -167,42 +181,51 @@ sealed class MainForm : Form
             using var status=JsonDocument.Parse(await statusResponse.Content.ReadAsStringAsync());
             string expectedGuild=status.RootElement.GetProperty("guild").GetString()??"";
             string realm=status.RootElement.GetProperty("realm").GetString()??"";
-            if(lastGuild!=expectedGuild){uploaded.Clear();lastGuild=expectedGuild;}
-            guild.Text=$"Gilde: {expectedGuild} · {realm}";
+            if(lastGuild!=expectedGuild+"|"+realm){uploaded.Clear();lastGuild=expectedGuild+"|"+realm;}
+            guild.Text=$"Gilde: {expectedGuild}";ShowRealm(realm);
             string accounts=Path.Combine(config.WowPath,"WTF","Account");
             if(!Directory.Exists(accounts)){Report("Warte auf WoW","Noch keine Account-Daten vorhanden.");return;}
-            await SyncGinvite(accounts,expectedGuild,realm,key,force);
             var files=Directory.EnumerateDirectories(accounts).Select(x=>Path.Combine(x,"SavedVariables","Guildsync.lua")).Where(File.Exists);
-            var candidates=new List<(string File,string Payload,long Timestamp,int Events,int Participants)>();
+            var candidates=new List<(string File,string Payload,long Timestamp,int Events,int Participants,string Identity)>();
             foreach(string file in files){
                 try{
                     string payload=ReadPayload(file);using var doc=JsonDocument.Parse(payload);var o=doc.RootElement;
-                    if(o.GetProperty("schemaVersion").GetInt32()!=1||!string.Equals(o.GetProperty("guild").GetString(),expectedGuild,StringComparison.OrdinalIgnoreCase)||!string.Equals(o.GetProperty("realm").GetString(),realm,StringComparison.OrdinalIgnoreCase))continue;
+                    if(o.GetProperty("schemaVersion").GetInt32()!=1||!string.Equals(o.GetProperty("guild").GetString(),expectedGuild,StringComparison.OrdinalIgnoreCase))continue;
+                    string identity=DetectedRealm(o),transport=ReadString(o,"realm");
+                    bool typed=realm.StartsWith("Forever:",StringComparison.Ordinal);
+                    if(typed?(identity!=realm||(transport!="Forever"&&transport!=realm)):!string.Equals(transport,realm,StringComparison.OrdinalIgnoreCase))continue;
                     var events=o.GetProperty("events");int participants=events.EnumerateArray().Sum(e=>e.TryGetProperty("participants",out var p)&&p.ValueKind==JsonValueKind.Array?p.GetArrayLength():0);
-                    candidates.Add((file,payload,o.GetProperty("exportedAt").GetInt64(),events.GetArrayLength(),participants));
+                    candidates.Add((file,payload,o.GetProperty("exportedAt").GetInt64(),events.GetArrayLength(),participants,identity));
                 }catch(Exception e) when(e is IOException or JsonException or InvalidOperationException or KeyNotFoundException or UnauthorizedAccessException){continue;}
             }
-            if(candidates.Count==0){Report("Warte auf Export","Keine passende SavedVariables-Datei. WoW nach abgeschlossenem Scan normal verlassen.");return;}
-            var candidate=candidates.OrderByDescending(c=>c.Timestamp).First();
+            if(candidates.Count==0){if(!realm.StartsWith("Forever:",StringComparison.Ordinal))await SyncGinvite(accounts,expectedGuild,realm,key,force);Report("Warte auf Export","Kein Export für diese Gilde und Realm-Identität. Addon aktualisieren und WoW nach dem Scan verlassen.");return;}
+            var candidate=candidates.OrderByDescending(c=>c.Identity.Length>0).ThenByDescending(c=>c.Timestamp).First();
             string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate.Payload)));
-            if(!force&&uploaded.TryGetValue(candidate.File,out var prev)&&prev==hash)return;
+            if(!force&&uploaded.TryGetValue(candidate.File,out var prev)&&prev==hash){
+                await SyncGinvite(accounts,expectedGuild,realm,key,force,candidate.File);return;
+            }
             using var req=Request(HttpMethod.Post,"/api/v1/sync/calendar",key);
             req.Content=new StringContent(candidate.Payload,Encoding.UTF8,"application/json");
             using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
             using var result=JsonDocument.Parse(await res.Content.ReadAsStringAsync());
             uploaded[candidate.File]=hash;
+            string assigned=ReadString(result.RootElement,"realm");if(assigned.Length>0)realm=assigned;
+            ShowRealm(realm);
+            lastGuild=expectedGuild+"|"+realm;
+            await SyncGinvite(accounts,expectedGuild,realm,key,force,candidate.File);
             bool accepted=result.RootElement.GetProperty("accepted").GetBoolean();
             Report(accepted?"Synchronisiert":"Server bereits aktuell",$"{candidate.Events} Termine · {candidate.Participants} Teilnehmereinträge\nGeprüft: {DateTime.Now:HH:mm:ss}",true);
         }catch(Exception e){Report("Synchronisation fehlgeschlagen",e.Message);}
         finally{working=false;sync.Enabled=true;save.Enabled=true;install.Enabled=true;}
     }
-    async Task SyncGinvite(string accounts,string expectedGuild,string realm,string key,bool force)
+    async Task SyncGinvite(string accounts,string expectedGuild,string realm,string key,bool force,string? calendarFile=null)
     {
         if(!config.ImportGinvite){ginviteState.Text="Ginvite: deaktiviert";return;}
         try{
             var candidates=new List<(string File,GinviteSnapshot Data)>();
             // Parse only explicitly enabled files and send the scoped, allow-listed DTO.
             foreach(string account in Directory.EnumerateDirectories(accounts)){
+                if(realm.StartsWith("Forever:",StringComparison.Ordinal)&&(calendarFile==null||!string.Equals(Path.Combine(account,"SavedVariables","Guildsync.lua"),calendarFile,StringComparison.OrdinalIgnoreCase)))continue;
                 string file=Path.Combine(account,"SavedVariables","GinviteGuildOS.lua");
                 if(!File.Exists(file))continue;
                 try{
