@@ -14,6 +14,8 @@ try {
                         {["l"]=186,["s"]=300,["m"]=300,["n"]="Mining",["i"]="21t:26w,21t:26w",},
                         {["l"]=333,["s"]=300,["m"]=300,["n"]="Enchanting",["e"]="5q2,5q2",},
                     },},},
+                    ["L"] = {["loot1"] = {["p"]="Älterer Name",["i"]=2840,["t"]=1796942272,["cl"]="MAGE",["q"]=2,},},
+                    ["W"] = {["Älterer Name"] = {["i"]={[2840]=3,},["r"]=1796942272,},},
                     ["G"] = {["private"] = "ignore",},
                 },
                 ["news"] = {{["x"] = "ignore",},},
@@ -31,6 +33,13 @@ try {
     if(mining.recipes.Count!=1||mining.recipes[0].spellId!=2657||mining.recipes[0].itemId!=2840)throw new Exception("Base36 decoding/dedup failed");
     var ench=crafter.professions.Single(p=>p.professionId==333);
     if(ench.recipes.Count!=1||ench.recipes[0].spellId!=7418||ench.recipes[0].itemId!=0)throw new Exception("Enchant decoding failed");
+    if(data.guildViews is not null)throw new Exception("Additional views must be opt-in");
+    var extended=GinviteImporter.Read(path,"Example Guild","Forever",true)??throw new Exception("No matching guild");
+    if(extended.guildViews is null)throw new Exception("Missing extended data");
+    // Timestamps in this fixture may be in the future on a developer machine.
+    if(DateTimeOffset.UtcNow.ToUnixTimeSeconds()+86400>=1796942272){
+        if(extended.guildViews["loot"].Single().itemId!=2840||extended.guildViews["wishlist"].Single().character!="Älterer Name")throw new Exception("Extended view decoding failed");
+    }
     var json=System.Text.Json.JsonSerializer.Serialize(data);
     if(json.Contains("ignore")||json.Contains("Other Character"))throw new Exception("Unscoped or private data");
     File.WriteAllText(path,"GinviteGuildOSDB = { [\"x\"] = os.execute(\"bad\"), }");
