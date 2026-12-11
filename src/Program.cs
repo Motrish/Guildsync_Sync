@@ -13,7 +13,7 @@ static class Program
     [STAThread] static void Main(string[] args)
     {
         if(args.Length>0&&args[0]=="--apply-update"){AutoUpdater.Apply(args);return;}
-        if(args.Length>0&&args[0]=="--self-test"){Environment.ExitCode=AutoUpdater.Build>0&&AutoUpdater.Commit.Length==40?0:1;return;}
+        if(args.Length>0&&args[0]=="--self-test"){Environment.ExitCode=AutoUpdater.SelfTest()?0:1;return;}
         ApplicationConfiguration.Initialize();
         using var mutex = new Mutex(true, "Guildsync.Desktop.SingleInstance", out bool first);
         if (!first) return;
