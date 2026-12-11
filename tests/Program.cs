@@ -43,6 +43,18 @@ try {
     }
     var json=System.Text.Json.JsonSerializer.Serialize(data);
     if(json.Contains("ignore")||json.Contains("Other Character"))throw new Exception("Unscoped or private data");
+    File.WriteAllText(path, """
+    GinviteGuildOSDB = {["guilds"]={
+        ["Example Guild-CAMWOWEU5PvE"]={["seen"]=1796942272,["levels"]={["EU PvE"]=60}},
+        ["Example Guild-CAMWOWEU1RPPVP"]={["seen"]=1796942272,["levels"]={["EU RP PvP"]=60}},
+        ["Example Guild-CAMWOWUS1PvE"]={["seen"]=1796942272,["levels"]={["US PvE"]=60}},
+    }}
+    """);
+    var scoped=GinviteImporter.Read(path,"Example Guild","Forever:EU:PvE:Alliance");
+    if(scoped?.characters.Single().name!="EU PvE")throw new Exception("EU PvE scope mismatch");
+    if(GinviteImporter.Read(path,"Example Guild","Forever:EU:RP-PvP:Alliance")?.characters.Single().name!="EU RP PvP")throw new Exception("RP-PvP scope mismatch");
+    if(GinviteImporter.Read(path,"Example Guild","Forever:EU:PvP:Alliance") is not null)throw new Exception("Other ruleset accepted");
+    if(GinviteImporter.Read(path,"Example Guild","Forever:US:PvE:Alliance")?.characters.Single().name!="US PvE")throw new Exception("US scope mismatch");
     File.WriteAllText(path,"GinviteGuildOSDB = { [\"x\"] = os.execute(\"bad\"), }");
     bool rejected=false;
     try{SavedVariablesReader.Read(path);}catch(FormatException){rejected=true;}
