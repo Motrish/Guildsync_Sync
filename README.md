@@ -23,3 +23,6 @@ Addon: https://github.com/Motrish/Guildsync_Addon
 
 ## Recipe directory (0.3.1)
 When Ginvite synchronization is enabled, known professions, skill/max skill, craftable item/spell pairs and itemless enchant spells are extracted from records.K and uploaded alongside character metadata. No extra addon or setup is necessary. A guild-specific recipe directory is available on the updated server. The game must write the updated Ginvite SavedVariables file on logout or reload. Each crafter's record timestamp is used independently to prevent older uploads overwriting newer records.
+
+## Ginvite guild views (0.4.0)
+Enable the separate additional Ginvite views checkbox to export allow-listed cached guild news, join dates, achievement records, saved group plans, loot, wish items and latest observed member data. The existing Ginvite checkbox must also be enabled. Only the authenticated guild is selected. Private profile settings, bank records, and raw Lua files are not uploaded. The server independently controls visibility for each section. Disabling the checkbox stops future uploads; use the guild settings to remove previously imported records if desired. This is a read-only web mirror, not a live replacement for the Ginvite addon.
