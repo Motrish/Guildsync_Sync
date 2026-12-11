@@ -94,7 +94,7 @@ internal sealed class SavedVariablesReader
     }
 }
 
-internal sealed record KnownCharacter(string name,int? level,string role,string specialization);
+internal sealed record KnownCharacter(string name,int? level,string role,string specialization,string main="",string classToken="");
 internal sealed record KnownRecipe(int spellId,int itemId);
 internal sealed record KnownProfession(int professionId,string name,int skill,int maxSkill,List<KnownRecipe> recipes);
 internal sealed record Crafter(string name,long updatedAt,List<KnownProfession> professions);
@@ -186,8 +186,9 @@ internal static class GinviteImporter
         if(matches.Count!=1)return null; // No guessing or importing another guild.
         var data=(Dictionary<string,object?>)matches[0].Value!;
         long stamp=Num(data,"seen");if(stamp<=0)return null;
-        var levels=Child(data,"levels");var meta=Child(Child(data,"records"),"M");
-        var names=levels.Keys.Concat(meta.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase);
+        var records=Child(data,"records");var levels=Child(data,"levels");var meta=Child(records,"M");var links=Child(records,"B");
+        var classes=Child(records,"L").Values.OfType<Dictionary<string,object?>>().Where(v=>Str(v,"cl").Length>0&&Str(v,"p").Length>0).GroupBy(v=>Str(v,"p"),StringComparer.OrdinalIgnoreCase).ToDictionary(v=>v.Key,v=>Str(v.OrderByDescending(x=>Num(x,"t")).First(),"cl"),StringComparer.OrdinalIgnoreCase);
+        var names=levels.Keys.Concat(meta.Keys).Concat(links.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n=>n,StringComparer.OrdinalIgnoreCase);
         var output=new List<KnownCharacter>();
         foreach(string name in names){
             if(string.IsNullOrWhiteSpace(name)||name.Length>200||name.Any(char.IsControl))continue;
@@ -195,7 +196,14 @@ internal static class GinviteImporter
             var m=Child(meta,name);string role=Str(m,"ro"),spec=Str(m,"sp");
             if(role.Length>3||role.Any(ch=>!"THD".Contains(ch)))role="";
             if(spec.Length>100||spec.Any(char.IsControl))spec="";
-            output.Add(new(name,level,role,spec));
+            var link=Child(links,name);
+            // M is the self-reported member profile; B is the separate main-link record.
+            string main=Str(m,"m");
+            if(Num(link,"t")>Num(m,"r")&&link.ContainsKey("m"))main=Str(link,"m");
+            if(main.Length>200||main.Any(char.IsControl)||main.Equals(name,StringComparison.OrdinalIgnoreCase))main="";
+            string cls=classes.GetValueOrDefault(name,"").ToUpperInvariant();
+            if(!new[]{"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}.Contains(cls))cls="";
+            output.Add(new(name,level,role,spec,main,cls));
         }
         return output.Count is >0 and <=5000?new(1,guild,realm,stamp,output,ReadCrafters(Child(data,"records")),extraViews?ReadViews(data):null):null;
     }
