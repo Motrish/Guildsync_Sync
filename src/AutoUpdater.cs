@@ -13,16 +13,6 @@ internal static class AutoUpdater
     static string FailedFile => Path.Combine(UpdateRoot,"update-failed.txt");
     internal static string Commit => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GuildsyncCommit")?.Value??"";
     internal static long Build => long.TryParse(Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GuildsyncBuild")?.Value,out long v)?v:0;
-    internal static bool IsWowRunning()
-    {
-        foreach(var p in Process.GetProcesses()){
-            using(p){
-                try { if(p.ProcessName.StartsWith("Wow",StringComparison.OrdinalIgnoreCase)||p.ProcessName.StartsWith("WoWForever",StringComparison.OrdinalIgnoreCase))return true; }
-                catch(InvalidOperationException){}
-            }
-        }
-        return false;
-    }
     internal static async Task<UpdateRelease> Latest(HttpClient http,string repo)
     {
         if(repo!="Guildwatch_Sync"&&repo!="Guildwatch_Addon")throw new ArgumentException("Unknown repository");
