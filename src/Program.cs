@@ -134,7 +134,7 @@ sealed partial class MainForm : Form
         if(working||closing)return;
         var keys=ConfiguredKeys(config).ToArray();
         if(keys.Length==0){Report("Nicht eingerichtet","Upload-Key und WoW-Ordner unter Einstellungen hinterlegen.");RefreshGuildCards();return;}
-        working=true;sync.Enabled=false;save.Enabled=false;install.Enabled=false;
+        working=true;sync.Enabled=false;save.Enabled=false;install.Enabled=false;RefreshOverview();
         try{
             foreach(string protectedKey in keys){
                 if(closing)break;
