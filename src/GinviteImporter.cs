@@ -182,7 +182,21 @@ internal static class GinviteImporter
     internal static GinviteSnapshot? Read(string path,string guild,string realm,bool extraViews=false)
     {
         var root=SavedVariablesReader.Read(path);var guilds=Child(root,"guilds");
-        var matches=guilds.Where(k=>k.Value is Dictionary<string,object?> && (string.Equals(k.Key,guild+"-"+realm,StringComparison.OrdinalIgnoreCase) || (realm.Equals("Forever",StringComparison.OrdinalIgnoreCase)&&k.Key.LastIndexOf('-')>=0&&string.Equals(k.Key[..k.Key.LastIndexOf('-')],guild,StringComparison.OrdinalIgnoreCase)))).ToList();
+        var identity=realm.Split(':');
+        bool Matches(string key)
+        {
+            if(identity.Length!=4||identity[0]!="Forever")
+                return string.Equals(key,guild+"-"+realm,StringComparison.OrdinalIgnoreCase)||(realm.Equals("Forever",StringComparison.OrdinalIgnoreCase)&&key.LastIndexOf('-')>=0&&string.Equals(key[..key.LastIndexOf('-')],guild,StringComparison.OrdinalIgnoreCase));
+            if(!key.StartsWith(guild+"-",StringComparison.OrdinalIgnoreCase))return false;
+            string suffix=key[(guild.Length+1)..];
+            if(suffix.Equals(realm,StringComparison.OrdinalIgnoreCase))return true;
+            var m=System.Text.RegularExpressions.Regex.Match(suffix,@"^CAMWOW\s*(EU|US|KR|TW|CN)\d*(?:\s*Realm\s*\d+)?\s*(RPPVP|RPPVE|RP[- ]?PVP|RP[- ]?PVE|PVE|PVP|RP|Hardcore)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if(!m.Success)return false;
+            string type=m.Groups[2].Value.Replace("-","").Replace(" ","").ToUpperInvariant();
+            type=type switch {"RP" or "RPPVE"=>"RP-PvE","RPPVP"=>"RP-PvP","PVE"=>"PvE","PVP"=>"PvP","HARDCORE"=>"Hardcore",_=>""};
+            return m.Groups[1].Value.Equals(identity[1],StringComparison.OrdinalIgnoreCase)&&type==identity[2];
+        }
+        var matches=guilds.Where(k=>k.Value is Dictionary<string,object?> && Matches(k.Key)).ToList();
         if(matches.Count!=1)return null; // No guessing or importing another guild.
         var data=(Dictionary<string,object?>)matches[0].Value!;
         long stamp=Num(data,"seen");if(stamp<=0)return null;
