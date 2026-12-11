@@ -155,12 +155,6 @@ internal static class GinviteImporter
         void Put(string module,IEnumerable<GuildViewRow> values)=>result[module]=values.Where(v=>v.timestamp>=0&&v.timestamp<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+86400&&v.title.Length>0).OrderByDescending(v=>v.timestamp).Take(2000).ToList();
         var news=Child(data,"news").Values.OfType<Dictionary<string,object?>>();
         Put("community",news.Select(n=>new GuildViewRow(Safe(Str(n,"i")), "",Safe(Str(n,"x"),500),Num(n,"t"))));
-        Put("onboarding",Child(data,"joined").Where(k=>k.Value is long).Select(k=>new GuildViewRow("Beitritt erfasst",Safe(k.Key),"",(long)k.Value!)));
-        var achievements=Child(records,"H").Values.OfType<Dictionary<string,object?>>().Select(v=>{
-            string code=Safe(Str(v,"k"));string label=Safe(Str(v,"n"));
-            return new GuildViewRow(label.Length>0?label:code,Safe(Str(v,"p")),code,Num(v,"t"));
-        });
-        Put("achievements",achievements);
         Put("groups",Child(records,"P").Values.OfType<Dictionary<string,object?>>().Select(v=>new GuildViewRow("Gruppe: "+Safe(Str(v,"k"),80),Safe(Str(v,"l")),Safe(Str(v,"no"),500)+(Num(v,"fin")>0?" · abgeschlossen":" · Status nicht bestätigt"),Num(v,"s"),0,"",Num(v,"ii"))));
         Put("loot",Child(records,"L").Values.OfType<Dictionary<string,object?>>().Where(v=>Item(Num(v,"i"))>0).Select(v=>new GuildViewRow("Loot",Safe(Str(v,"p")),"",Num(v,"t"),Item(Num(v,"i")),Safe(Str(v,"cl"),32),Num(v,"q"))));
         var wish=new List<GuildViewRow>();
@@ -172,11 +166,6 @@ internal static class GinviteImporter
             }
         }
         Put("wishlist",wish);
-        // Only explicit public guild metadata; no raw records, profile, bank or chat.
-        var members=Child(records,"M");
-        var classes=Child(records,"L").Values.OfType<Dictionary<string,object?>>().Where(v=>Str(v,"cl").Length>0&&Str(v,"p").Length>0).GroupBy(v=>Str(v,"p"),StringComparer.OrdinalIgnoreCase).ToDictionary(v=>v.Key,v=>Str(v.OrderByDescending(x=>Num(x,"t")).First(),"cl"),StringComparer.OrdinalIgnoreCase);
-        var sightings=Child(records,"X").Values.OfType<Dictionary<string,object?>>().Where(v=>Str(v,"p").Length>0).GroupBy(v=>Str(v,"p"),StringComparer.OrdinalIgnoreCase).Select(v=>v.OrderByDescending(x=>Num(x,"t")).First());
-        Put("members",sightings.Select(v=>new GuildViewRow("Zuletzt erfasst",Safe(Str(v,"p")),Safe(Str(v,"z")),Num(v,"t"),0,Safe(classes.GetValueOrDefault(Str(v,"p"),""),32),Num(v,"lv"))));
         return result;
     }
     internal static GinviteSnapshot? Read(string path,string guild,string realm,bool extraViews=false)
