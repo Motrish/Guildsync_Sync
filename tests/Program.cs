@@ -9,7 +9,7 @@ try {
                 ["seen"] = 1796942272,
                 ["levels"] = {["Älterer Name"] = 60,["Second Character"] = 42,},
                 ["records"] = {
-                    ["M"] = {["Älterer Name"] = {["ro"] = "TH",["sp"] = "Protection",["m"] = "ignore",},},
+                    ["M"] = {["Älterer Name"] = {["ro"] = "TH",["sp"] = "Protection",["m"] = "Second Character",},},
                     ["K"] = {["Älterer Name"] = {["t"] = 1796942272, ["p"] = {
                         {["l"]=186,["s"]=300,["m"]=300,["n"]="Mining",["i"]="21t:26w,21t:26w",},
                         {["l"]=333,["s"]=300,["m"]=300,["n"]="Enchanting",["e"]="5q2,5q2",},
@@ -27,6 +27,7 @@ try {
     var data=GinviteImporter.Read(path,"Example Guild","Forever") ?? throw new Exception("No matching guild");
     if(data.characters.Count!=2 || data.characters.Single(x=>x.name=="Älterer Name").role!="TH" || data.characters.Single(x=>x.name=="Second Character").level!=42)throw new Exception("Unexpected data");
     if(GinviteImporter.Read(path,"Example Guild","UNKNOWN") is not null)throw new Exception("Wrong realm accepted");
+    if(data.characters.Single(x=>x.name=="Älterer Name").main!="Second Character")throw new Exception("Main link missing");
     var crafter=data.crafters.Single();
     if(crafter.name!="Älterer Name"||crafter.professions.Count!=2)throw new Exception("Missing profession data");
     var mining=crafter.professions.Single(p=>p.professionId==186);
