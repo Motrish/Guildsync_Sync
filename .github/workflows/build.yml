@@ -50,4 +50,4 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already published"; exit 0
           fi
-          gh release create "$tag" publish/Guildsync.exe publish/Guildsync.exe.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Guildsync Windows – Build $GITHUB_RUN_NUMBER" --notes "Automated tested main build: $GITHUB_SHA"
+          gh release create "$tag" publish/Guildsync.exe publish/Guildsync.exe.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Guildwatch Windows – Build $GITHUB_RUN_NUMBER" --notes "Automated tested main build: $GITHUB_SHA"

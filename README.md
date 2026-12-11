@@ -1,4 +1,4 @@
-# Guildsync Desktop v0.3
+# Guildwatch Desktop v0.3
 
 Native Windows application using .NET 10 WinForms. The configured server is https://guildsync.motrish.de. No server passwords or WoW credentials are required.
 
@@ -18,8 +18,8 @@ dotnet publish src/Guildsync.csproj -c Release -r win-x64 --self-contained true 
 
 The legacy PowerShell uploader remains for compatibility and supports a guild-scoped key through GUILDSYNC_TOKEN.
 
-Server: https://github.com/Motrish/Guildsync_Server
-Addon: https://github.com/Motrish/Guildsync_Addon
+Server: https://github.com/Motrish/Guildwatch_Server
+Addon: https://github.com/Motrish/Guildwatch_Addon
 
 ## Recipe directory (0.3.1)
 When Ginvite synchronization is enabled, known professions, skill/max skill, craftable item/spell pairs and itemless enchant spells are extracted from records.K and uploaded alongside character metadata. No extra addon or setup is necessary. A guild-specific recipe directory is available on the updated server. The game must write the updated Ginvite SavedVariables file on logout or reload. Each crafter's record timestamp is used independently to prevent older uploads overwriting newer records.
@@ -29,8 +29,11 @@ Enable the separate additional Ginvite views checkbox to export allow-listed cac
 
 ## Automatic updates (0.5.0)
 
-Install the new executable once from https://github.com/Motrish/Guildsync_Sync/releases/latest (Guildsync.exe). Keep its name and store it in a writable folder owned by your Windows user. No administrator rights are needed. The existing settings and DPAPI-protected upload key are reused.
+Install the new executable once from https://github.com/Motrish/Guildwatch_Sync/releases/latest (Guildsync.exe). Keep its name and store it in a writable folder owned by your Windows user. No administrator rights are needed. The existing settings and DPAPI-protected upload key are reused.
 
 The client checks the latest tested GitHub release on startup and every five minutes while running. Client auto-updates are enabled by default, addon auto-updates are opt-in. The two checkboxes are persisted with Save. "Jetzt nach Updates suchen" checks the client immediately; the addon install/update button checks the addon regardless of its automatic setting. If the addon update option is enabled, updates are deferred while a detected WoW process is running. On the next check after exiting WoW, the client can install the new addon. SavedVariables are not modified.
 
 Every successful current-main push build publishes a GitHub Release with a commit-specific tag, monotonically increasing workflow run number and SHA-256 checksum. The client verifies the checksum before replacement and ignores older build numbers. Updates use fixed GitHub repository URLs; no upload key is sent to GitHub. The checksum checks integrity, not an independent code-signing signature. Restrict write access to the repositories. The client starts a replacement process, waits for the old process to exit, backs up the old EXE as Guildsync.exe.previous, swaps the executable and restarts in the tray. Early startup failures attempt a rollback; failed commit IDs are suppressed in %LOCALAPPDATA%/Guildsync/update-failed.txt until a new build is available. Update errors are logged in update.log. The addon backup is under %LOCALAPPDATA%/Guildsync/addon-backups. Network failures are retried on the next interval. The automatic updater only runs while the Windows client is running; enable Windows autostart if desired. A successful CI smoke test checks build metadata and file replacement, not a live replacement of the user's running application.
+
+## Rebranding
+The visible product name is Guildwatch. The executable remains `Guildsync.exe` and the existing settings, DPAPI key, addon paths and updater metadata remain compatible. The GitHub update endpoints use the renamed repositories. Keep the existing server URL until the new domain is verified and deployed.
