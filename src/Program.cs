@@ -199,6 +199,9 @@ sealed class MainForm : Form
                 }catch(Exception e) when(e is IOException or JsonException or InvalidOperationException or KeyNotFoundException or UnauthorizedAccessException){continue;}
             }
             if(candidates.Count==0){if(!realm.StartsWith("Forever:",StringComparison.Ordinal))await SyncGinvite(accounts,expectedGuild,realm,key,force);Report("Warte auf Export","Kein Export für diese Gilde und Realm-Identität. Addon aktualisieren und WoW nach dem Scan verlassen.");return;}
+            if(realm=="Forever"&&candidates.Where(c=>c.Identity.Length>0).Select(c=>c.Identity).Distinct().Count()>1){
+                Report("Mehrere Realm-Identitäten","Gleichnamige Gilden in mehreren Regelwerken gefunden. Keine automatische Zuordnung möglich.");return;
+            }
             var candidate=candidates.OrderByDescending(c=>c.Identity.Length>0).ThenByDescending(c=>c.Timestamp).First();
             string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate.Payload)));
             if(!force&&uploaded.TryGetValue(candidate.File,out var prev)&&prev==hash){
