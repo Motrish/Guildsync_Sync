@@ -145,7 +145,7 @@ sealed partial class MainForm
     void BuildPopup()
     {
         Text="Guildwatch";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
-        StartPosition=FormStartPosition.Manual;BackColor=Bg;ForeColor=Fore;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;ClientSize=new Size(408,680);Round(this,16);DpiChanged+=(_,_)=>{using var p=Rounded(new RectangleF(0,0,Width,Height),ScalePx(this,16));var old=Region;Region=new Region(p);old?.Dispose();};
+        StartPosition=FormStartPosition.Manual;BackColor=Bg;ForeColor=Fore;Font=new Font("Segoe UI",10);AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;ClientSize=new Size(408,680);Round(this,16);DpiChanged+=(_,_)=>{using var p=Rounded(new RectangleF(0,0,Width,Height),ScalePx(this,16));var old=Region;Region=new Region(p);old?.Dispose();};
         var shell=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=0,Padding=new Padding(1),BackColor=Bg};
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));Controls.Add(shell);
         shell.Paint+=(_,e)=>{if(shell.Width<2||shell.Height<2)return;e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;using var p=new Pen(Color.FromArgb(61,82,104));using var outline=Rounded(new RectangleF(.5f,.5f,shell.Width-1,shell.Height-1),ScalePx(shell,16));e.Graphics.DrawPath(p,outline);};
@@ -263,43 +263,50 @@ sealed partial class MainForm
     }
     void ResizeCards()
     {
-        int width=cards.ClientSize.Width-(cards.VerticalScroll.Visible?SystemInformation.VerticalScrollBarWidth:0)-1;
+        int width=cards.ClientSize.Width-1;
         foreach(Control card in cards.Controls)card.Width=Math.Max(100,width);
+    }
+    void RefreshOverview(Connection?[]? current=null)
+    {
+        current??=ConfiguredKeys(config).Select(k=>connections.TryGetValue(k,out var c)?c:null).ToArray();
+        var last=current.Select(c=>c?.LastSync).Concat(current.Select(c=>c?.LastGinvite)).Max();
+        overview.Text=last.HasValue?(last.Value.Date==DateTime.Today?last.Value.ToString("HH:mm:ss"):last.Value.ToString("dd.MM. HH:mm")):"Noch kein Sync";
+        bool healthy=current.Length>0&&current.All(c=>c!=null&&c.Healthy&&!c.GinviteError);
+        statusTitle.Text=current.Length==0?"Nicht eingerichtet":working?"Synchronisiere …":healthy?"Synchronisiert":current.All(c=>c==null)?"Noch nicht geprüft":"Sync prüfen";
+        statusTitle.ForeColor=healthy&&!working?SuccessColor:Gold;statusIcon.ForeColor=statusTitle.ForeColor;statusIcon.Glyph=working?"refresh":healthy?"check":"alert";
     }
     void RefreshGuildCards()
     {
         var keys=ConfiguredKeys(config).ToArray();
         foreach(var key in connections.Keys.Where(k=>!keys.Contains(k)).ToArray())connections.Remove(key);
         var current=keys.Select(k=>connections.TryGetValue(k,out var c)?c:null).ToArray();
-        var last=current.Select(c=>c?.LastSync).Concat(current.Select(c=>c?.LastGinvite)).Max();
-        overview.Text=last.HasValue?(last.Value.Date==DateTime.Today?last.Value.ToString("HH:mm:ss"):last.Value.ToString("dd.MM. HH:mm")):"Noch kein Sync";
-        bool healthy=current.Length>0&&current.All(c=>c!=null&&c.Healthy&&!c.GinviteError);
-        statusTitle.Text=keys.Length==0?"Nicht eingerichtet":working?"Synchronisiere …":healthy?"Synchronisiert":current.All(c=>c==null)?"Noch nicht geprüft":"Sync prüfen";
-        statusTitle.ForeColor=healthy&&!working?SuccessColor:Gold;statusIcon.ForeColor=statusTitle.ForeColor;statusIcon.Glyph=working?"refresh":healthy?"check":"alert";
+        RefreshOverview(current);
         cards.SuspendLayout();
         while(cards.Controls.Count>0)cards.Controls[0].Dispose();
         if(keys.Length==0){var empty=LabelFor("Noch keine Gilde verbunden. Im Tab Gilden einen Upload-Key hinzufügen.",10,false,Muted);empty.Height=80;cards.Controls.Add(empty);}
         for(int i=0;i<keys.Length;i++){
-            var c=current[i];var tile=Card();tile.Height=ScalePx(cards,188);
+            var c=current[i];var tile=Card();tile.Height=ScalePx(cards,188);tile.Padding=new Padding(ScalePx(cards,13));tile.Margin=new Padding(0,0,0,ScalePx(cards,8));
+            int Px(int n)=>ScalePx(cards,n);
+            void Row(TableLayoutPanel layout,Control control,int height)=>AddRow(layout,control,Px(height));
             var top=new TableLayoutPanel{ColumnCount=3,RowCount=1,Margin=Padding.Empty};
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,46));top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,27));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,Px(46)));top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,Px(27)));
             var shield=new GlyphView("shield",Gold){BackColor=SelectedColor,Dock=DockStyle.Fill,Margin=new Padding(0,2,5,2)};Round(shield,9);top.Controls.Add(shield,0,0);
             var identity=new TableLayoutPanel{ColumnCount=1,RowCount=0,Dock=DockStyle.Fill,Margin=Padding.Empty};
             identity.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            AddRow(identity,LabelFor(c?.Name is {Length:>0}?c.Name:"Gildenverbindung "+(i+1),12,true,Fore),25);
-            AddRow(identity,LabelFor(c?.Realm is {Length:>0}?c.Realm:"Realm noch nicht erkannt",9,false,Muted),20);top.Controls.Add(identity,1,0);
+            Row(identity,LabelFor(c?.Name is {Length:>0}?c.Name:"Gildenverbindung "+(i+1),12,true,Fore),25);
+            Row(identity,LabelFor(c?.Realm is {Length:>0}?c.Realm:"Realm noch nicht erkannt",9,false,Muted),20);top.Controls.Add(identity,1,0);
             bool ok=c?.Healthy==true&&!c.GinviteError;
             var mark=new GlyphView(ok?"check":"alert",ok?SuccessColor:Gold){Dock=DockStyle.Fill,Margin=Padding.Empty};top.Controls.Add(mark,2,0);
-            AddRow(tile,top,48);AddRow(tile,Rule(),13);
+            Row(tile,top,48);Row(tile,Rule(),13);
             var stats=new TableLayoutPanel{ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             stats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            TableLayoutPanel Metric(string name,string value){var m=new TableLayoutPanel{ColumnCount=1,RowCount=0,Dock=DockStyle.Fill,Margin=Padding.Empty};m.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));AddRow(m,LabelFor(name,9),23);AddRow(m,LabelFor(value,14,true),28);return m;}
+            TableLayoutPanel Metric(string name,string value){var m=new TableLayoutPanel{ColumnCount=1,RowCount=0,Dock=DockStyle.Fill,Margin=Padding.Empty};m.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));Row(m,LabelFor(name,9),23);Row(m,LabelFor(value,14,true),28);return m;}
             stats.Controls.Add(Metric("Termine",c?.LastSync.HasValue==true?c.Events.ToString():"–"),0,0);
-            stats.Controls.Add(Metric("Teilnehmereinträge",c?.LastSync.HasValue==true?c.Participants.ToString():"–"),1,0);AddRow(tile,stats,53);
+            stats.Controls.Add(Metric("Teilnehmereinträge",c?.LastSync.HasValue==true?c.Participants.ToString():"–"),1,0);Row(tile,stats,53);
             string footer=c?.Ginvite is {Length:>0}?c.Ginvite:"Ginvite: noch nicht geprüft";
-            AddRow(tile,LabelFor(footer,9,false,c?.GinviteError==true?Gold:Fore),23);
+            Row(tile,LabelFor(footer,9,false,c?.GinviteError==true?Gold:Fore),23);
             string summary=c?.LastSync is DateTime time?$"{c.Status} · {time:HH:mm:ss}":c?.Status??"Noch nicht geprüft";
-            AddRow(tile,LabelFor(summary,9,false,ok?Muted:Gold),20);
+            Row(tile,LabelFor(summary,9,false,ok?Muted:Gold),20);
             cards.Controls.Add(tile);
         }
         cards.ResumeLayout(true);ResizeCards();RefreshKeyList();
