@@ -9,6 +9,8 @@ namespace Guildsync;
 internal sealed record UpdateRelease(string Repository,string Tag,long Build,string Commit);
 internal static class AutoUpdater
 {
+    static string UpdateRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Guildsync");
+    static string FailedFile => Path.Combine(UpdateRoot,"update-failed.txt");
     internal static string Commit => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GuildsyncCommit")?.Value??"";
     internal static long Build => long.TryParse(Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GuildsyncBuild")?.Value,out long v)?v:0;
     internal static bool IsWowRunning()
@@ -57,6 +59,7 @@ internal static class AutoUpdater
     {
         var release=await Latest(http,"Guildsync_Sync");
         if(release.Commit==Commit||release.Build<=Build)return false;
+        if(File.Exists(FailedFile)&&File.ReadAllText(FailedFile).Trim()==release.Commit)throw new IOException("Vorheriges Update fehlgeschlagen; warte auf einen neuen GitHub-Build.");
         string target=Environment.ProcessPath??throw new IOException("EXE-Pfad unbekannt.");
         if(!Path.GetFileName(target).Equals("Guildsync.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Auto-Update benötigt Guildsync.exe.");
         string staging=Path.Combine(Path.GetDirectoryName(target)!,".guildsync-update-"+Guid.NewGuid().ToString("N"));
@@ -72,7 +75,7 @@ internal static class AutoUpdater
     }
     internal static void Apply(string[] args)
     {
-        string? backup=null,target=null;bool replaced=false;
+        string? backup=null,target=null;bool replaced=false,oldExited=false;
         try{
             if(args.Length!=4||!int.TryParse(args[2],out int pid)||!Regex.IsMatch(args[3],@"^[a-fA-F0-9]{64}$"))throw new IOException("Ungültige Updateparameter.");
             string source=Environment.ProcessPath??throw new IOException("Updaterpfad fehlt.");
@@ -81,15 +84,18 @@ internal static class AutoUpdater
             if(!Path.GetFileName(stage).StartsWith(".guildsync-update-",StringComparison.Ordinal)||!string.Equals(Path.GetDirectoryName(stage),Path.GetDirectoryName(target),StringComparison.OrdinalIgnoreCase)||!Path.GetFileName(target).Equals("Guildsync.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Ungültiger Installationspfad.");
             using(var f=File.OpenRead(source))if(!Convert.ToHexString(SHA256.HashData(f)).Equals(args[3],StringComparison.OrdinalIgnoreCase))throw new IOException("Prüfsumme ungültig.");
             try{using var old=Process.GetProcessById(pid);if(!old.WaitForExit(60000))throw new IOException("Guildsync wurde nicht beendet.");}catch(ArgumentException){}
+            oldExited=true;
             backup=target+".previous";string next=target+".new-"+Guid.NewGuid().ToString("N");
             try{File.Copy(source,next);File.Replace(next,target,backup);replaced=true;}finally{if(File.Exists(next))File.Delete(next);}
             using var app=Process.Start(new ProcessStartInfo(target,"--tray"){UseShellExecute=false})??throw new IOException("Neustart fehlgeschlagen.");
             if(app.WaitForExit(8000))throw new IOException("Neue Version wurde vorzeitig beendet.");
+            try{File.Delete(FailedFile);}catch{}
         }catch(Exception e){
             if(replaced&&target!=null&&backup!=null&&File.Exists(backup)){
-                try{File.Copy(backup,target,true);Process.Start(new ProcessStartInfo(target,"--tray"){UseShellExecute=false});}catch{}
+                try{File.Copy(backup,target,true);}catch{oldExited=false;}
             }
-            try{File.AppendAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Guildsync","update.log"),DateTime.Now+" "+e.Message+Environment.NewLine);}catch{}
+            try{Directory.CreateDirectory(UpdateRoot);File.WriteAllText(FailedFile,Commit);File.AppendAllText(Path.Combine(UpdateRoot,"update.log"),DateTime.Now+" "+e.Message+Environment.NewLine);}catch{}
+            if(oldExited&&target!=null&&File.Exists(target))try{Process.Start(new ProcessStartInfo(target,"--tray"){UseShellExecute=false});}catch{}
         }
     }
     internal static void Cleanup()
