@@ -75,7 +75,7 @@ sealed class MainForm : Form
         guildViews.Text="Ginvite: News, Gruppen, Loot, Erfolge und Wunschlisten";guildViews.ForeColor=Fore;Add(guildViews,30);
         ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(165,183,201);Add(ginviteState,32);
         autoClient.Text="Sync-Client automatisch aktualisieren";autoClient.ForeColor=Fore;Add(autoClient,30);
-        autoAddon.Text="WoW-Addon automatisch aktualisieren (WoW geschlossen)";autoAddon.ForeColor=Fore;Add(autoAddon,34);
+        autoAddon.Text="WoW-Addon automatisch aktualisieren";autoAddon.ForeColor=Fore;Add(autoAddon,34);
         updateState.Text="Updates: noch nicht geprüft";updateState.ForeColor=Color.FromArgb(165,183,201);Add(updateState,42);
         var check=MakeButton("Jetzt nach Updates suchen");check.Click+=async(_,_)=>await CheckUpdates(true);Add(check,42);
         save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save()){await Sync(true);await CheckUpdates(false);}};Add(save,46);
@@ -198,7 +198,7 @@ sealed class MainForm : Form
                     candidates.Add((file,payload,o.GetProperty("exportedAt").GetInt64(),events.GetArrayLength(),participants,identity));
                 }catch(Exception e) when(e is IOException or JsonException or InvalidOperationException or KeyNotFoundException or UnauthorizedAccessException){continue;}
             }
-            if(candidates.Count==0){if(!realm.StartsWith("Forever:",StringComparison.Ordinal))await SyncGinvite(accounts,expectedGuild,realm,key,force);Report("Warte auf Export","Kein Export für diese Gilde und Realm-Identität. Addon aktualisieren und WoW nach dem Scan verlassen.");return;}
+            if(candidates.Count==0){if(!realm.StartsWith("Forever:",StringComparison.Ordinal))await SyncGinvite(accounts,expectedGuild,realm,key,force);Report("Warte auf Export","Kein Export für diese Gilde und Realm-Identität. Addon aktualisieren und nach abgeschlossenem Scan /reload ausführen oder WoW verlassen.");return;}
             if(realm=="Forever"&&candidates.Where(c=>c.Identity.Length>0).Select(c=>c.Identity).Distinct().Count()>1){
                 Report("Mehrere Realm-Identitäten","Gleichnamige Gilden in mehreren Regelwerken gefunden. Keine automatische Zuordnung möglich.");return;
             }
@@ -267,7 +267,6 @@ sealed class MainForm : Form
                 finally{working=false;if(!closing){sync.Enabled=true;save.Enabled=true;install.Enabled=true;}}
             }
             if(config.AutoAddon&&!string.IsNullOrWhiteSpace(config.WowPath)){
-                if(AutoUpdater.IsWowRunning()){addon.Text="Addon: Updateprüfung nach WoW-Ende";return;}
                 await InstallAddon(true);
             }
         }finally{checkingUpdates=false;}
@@ -275,7 +274,6 @@ sealed class MainForm : Form
     async Task InstallAddon(bool automatic=false)
     {
         if(working)return;
-        if(AutoUpdater.IsWowRunning()){addon.Text="Addon: Update erst nach WoW-Ende";return;}
         working=true;install.Enabled=false;save.Enabled=false;sync.Enabled=false;
         string? download=null;
         try{
@@ -301,7 +299,6 @@ sealed class MainForm : Form
                     e.ExtractToFile(Path.Combine(staging,name));
                 }
                 File.WriteAllText(Path.Combine(staging,".guildsync-release"),release.Tag);
-                if(AutoUpdater.IsWowRunning()){addon.Text="Addon: Update verschoben, WoW läuft";return;}
                 // Keep backups outside Interface/AddOns so WoW cannot load a duplicate addon.
                 string backup=Path.Combine(Root,"addon-backups",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(wow))).Substring(0,16));
                 if(Directory.Exists(backup))Directory.Delete(backup,true);
@@ -315,7 +312,7 @@ sealed class MainForm : Form
                 if(Directory.Exists(dest))Directory.Move(dest,previous);
                 try{Directory.Move(staging,dest);}catch{if(Directory.Exists(previous)&&!Directory.Exists(dest))Directory.Move(previous,dest);throw;}
                 if(Directory.Exists(previous))Directory.Delete(previous,true);
-                UpdateAddonLabel();addon.Text+=" · aktuell";
+                UpdateAddonLabel();addon.Text+=" · In WoW /reload ausführen";
             }finally{if(Directory.Exists(staging))Directory.Delete(staging,true);}
         }catch(Exception e){addon.Text="Addon-Update: "+e.Message;}
         finally{if(download!=null)try{File.Delete(download);}catch{}working=false;install.Enabled=true;save.Enabled=true;sync.Enabled=true;}
