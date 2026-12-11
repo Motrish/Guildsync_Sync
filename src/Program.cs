@@ -71,14 +71,14 @@ sealed partial class MainForm : Form
     {
         try{
             if(File.Exists(ConfigPath))config=JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath))??new();
-            path.Text=config.WowPath; pendingKeys.Clear();pendingKeys.AddRange(Keys(config));RefreshKeyList();RefreshGuildCards();
+            path.Text=config.WowPath; pendingKeys.Clear();pendingKeys.AddRange(ConfiguredKeys(config));RefreshKeyList();RefreshGuildCards();
             startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;guildViews.Checked=config.ImportGuildViews;autoClient.Checked=config.AutoClient;autoAddon.Checked=config.AutoAddon;UpdateAddonLabel();
         }catch(Exception e){Report("Konfiguration prüfen",e.Message);}
     }
     bool Save()
     {
         try{
-            if(working)return false;
+            if(working){settingsMessage.Text="Synchronisation läuft. Einstellungen danach speichern.";return false;}
             string wow=ResolveRoot(path.Text);
             if(!string.IsNullOrWhiteSpace(token.Text))AddPendingKey();
             var next=new Config(wow,pendingKeys.FirstOrDefault()??"",startup.Checked,true,ginvite.Checked,guildViews.Checked,autoClient.Checked,autoAddon.Checked,pendingKeys.Skip(1).ToArray());
@@ -132,7 +132,7 @@ sealed partial class MainForm : Form
     async Task Sync(bool force)
     {
         if(working||closing)return;
-        var keys=Keys(config).ToArray();
+        var keys=ConfiguredKeys(config).ToArray();
         if(keys.Length==0){Report("Nicht eingerichtet","Upload-Key und WoW-Ordner unter Einstellungen hinterlegen.");RefreshGuildCards();return;}
         working=true;sync.Enabled=false;save.Enabled=false;install.Enabled=false;
         try{
