@@ -50,7 +50,7 @@ sealed class MainForm : Form
         Label Caption(string text) => new() { Text=text, ForeColor=Color.FromArgb(178,168,151), Font=new Font(Font.FontFamily,9), TextAlign=ContentAlignment.MiddleLeft };
         Button MakeButton(string text, bool primary=false) => new() { Text=text, FlatStyle=FlatStyle.Flat, BackColor=primary?Gold:PanelColor, ForeColor=primary?Bg:Fore, Cursor=Cursors.Hand, Margin=new Padding(0,4,0,4) };
         Add(new Label { Text="GUILDSYNC", ForeColor=Gold, Font=new Font("Georgia",24,FontStyle.Bold), TextAlign=ContentAlignment.MiddleLeft },55);
-        Add(Caption("WOW FOREVER   /   DESKTOP CLIENT 0.3"),28);
+        Add(Caption("WOW FOREVER   /   DESKTOP CLIENT 0.4"),28);
         state.Text="Bereit"; state.Font=new Font(Font.FontFamily,16,FontStyle.Bold); state.ForeColor=Gold; Add(state,44);
         details.Text="Warte auf Einrichtung."; details.ForeColor=Fore; Add(details,52);
         guild.Text="Gilde: nicht verbunden"; Add(guild,32);
@@ -65,8 +65,8 @@ sealed class MainForm : Form
         token.UseSystemPasswordChar=true;token.BackColor=PanelColor;token.ForeColor=Fore;token.BorderStyle=BorderStyle.FixedSingle;Add(token,32);
         startup.Text="Mit Windows starten";startup.ForeColor=Fore;Add(startup,30);
         tray.Text="Beim Schließen in den Systemtray minimieren";tray.ForeColor=Fore;Add(tray,30);
-        ginvite.Text="Ginvite-Charakterdaten synchronisieren";ginvite.ForeColor=Fore;Add(ginvite,30);
-        guildViews.Text="Weitere Ginvite-Gildenansichten importieren";guildViews.ForeColor=Fore;Add(guildViews,30);
+        ginvite.Text="Ginvite: Charaktere, Berufe und Rezepte";ginvite.ForeColor=Fore;Add(ginvite,30);
+        guildViews.Text="Ginvite: News, Gruppen, Loot, Erfolge und Wunschlisten";guildViews.ForeColor=Fore;Add(guildViews,30);
         ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(178,168,151);Add(ginviteState,32);
         save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(save,46);
         sync=MakeButton("Jetzt synchronisieren");sync.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(sync,44);
