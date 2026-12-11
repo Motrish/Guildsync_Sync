@@ -21,8 +21,8 @@ static class Program
         Application.Run(new MainForm());
     }
 }
-sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true, bool ImportGinvite = false, bool ImportGuildViews = false, bool AutoClient = true, bool AutoAddon = false);
-sealed class MainForm : Form
+sealed record Config(string WowPath = "", string ProtectedKey = "", bool Autostart = false, bool Tray = true, bool ImportGinvite = false, bool ImportGuildViews = false, bool AutoClient = true, bool AutoAddon = false, string[]? AdditionalKeys = null);
+sealed partial class MainForm : Form
 {
     const string Server = "https://guildsync.motrish.de";
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Guildsync");
@@ -37,68 +37,26 @@ sealed class MainForm : Form
     readonly Label ginviteState = new(), updateState = new(), realmState = new();
     DateTime nextUpdate = DateTime.MinValue;
     bool checkingUpdates;
-    readonly Button sync, install, save;
-    readonly NotifyIcon notify;
-    readonly Dictionary<string,string> uploaded = new(StringComparer.OrdinalIgnoreCase);
+    Button sync = null!, install = null!, save = null!;
+    NotifyIcon notify = null!;
+    Dictionary<string,string> uploaded = new(StringComparer.OrdinalIgnoreCase);
     Config config = new();
     bool working, closing;
     string lastGuild = "";
 
     public MainForm()
     {
-        Text = "Guildwatch | WoW Forever"; MinimumSize = new Size(480, 620); Size = new Size(580, 900);
-        StartPosition = FormStartPosition.CenterScreen; BackColor = Bg; ForeColor = Fore;
-        Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount=1, RowCount=0, AutoScroll=true, BackColor=Bg };
-        Controls.Add(layout);
-        void Add(Control c, int height) { int i=layout.RowCount++; layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height)); c.Dock=DockStyle.Fill; layout.Controls.Add(c,0,i); }
-        Label Caption(string text) => new() { Text=text, ForeColor=Color.FromArgb(165,183,201), Font=new Font(Font.FontFamily,9), TextAlign=ContentAlignment.MiddleLeft };
-        Button MakeButton(string text, bool primary=false) => new() { Text=text, FlatStyle=FlatStyle.Flat, BackColor=primary?Gold:PanelColor, ForeColor=primary?Bg:Fore, Cursor=Cursors.Hand, Margin=new Padding(0,4,0,4) };
-        Add(new Label { Text="GUILDWATCH", ForeColor=Gold, Font=new Font("Georgia",24,FontStyle.Bold), TextAlign=ContentAlignment.MiddleLeft },55);
-        Add(Caption("WOW FOREVER / DESKTOP CLIENT "+Application.ProductVersion.Split('+')[0]+" · Build "+AutoUpdater.Build),28);
-        state.Text="Bereit"; state.Font=new Font(Font.FontFamily,16,FontStyle.Bold); state.ForeColor=Gold; Add(state,44);
-        details.Text="Warte auf Einrichtung."; details.ForeColor=Fore; Add(details,52);
-        guild.Text="Gilde: nicht verbunden"; Add(guild,32);
-        realmState.Text="Region · Regelwerk · Fraktion: noch nicht erkannt";realmState.ForeColor=Gold;Add(realmState,36);
-        Add(Caption("WORLD OF WARCRAFT · INSTALLATIONSORDNER"),25);
-        var pathRow=new TableLayoutPanel {ColumnCount=2,RowCount=1,Margin=Padding.Empty};
-        pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
-        path.BackColor=PanelColor;path.ForeColor=Fore;path.BorderStyle=BorderStyle.FixedSingle;path.Dock=DockStyle.Fill;
-        var browse=MakeButton("…");browse.Dock=DockStyle.Fill;
-        browse.Click+=(_,_)=>{using var dlg=new FolderBrowserDialog{Description="WoW _forever_ Ordner auswählen",SelectedPath=Directory.Exists(path.Text)?path.Text:""};if(dlg.ShowDialog()==DialogResult.OK)path.Text=dlg.SelectedPath;};
-        pathRow.Controls.Add(path,0,0);pathRow.Controls.Add(browse,1,0);Add(pathRow,36);
-        Add(Caption("UPLOAD-KEY DER GILDE"),25);
-        token.UseSystemPasswordChar=true;token.BackColor=PanelColor;token.ForeColor=Fore;token.BorderStyle=BorderStyle.FixedSingle;Add(token,32);
-        startup.Text="Mit Windows starten";startup.ForeColor=Fore;Add(startup,30);
-        tray.Text="Beim Schließen in den Systemtray minimieren";tray.ForeColor=Fore;Add(tray,30);
-        ginvite.Text="Ginvite: Charaktere, Berufe und Rezepte";ginvite.ForeColor=Fore;Add(ginvite,30);
-        guildViews.Text="Ginvite: News, Gruppen, Loot, Erfolge und Wunschlisten";guildViews.ForeColor=Fore;Add(guildViews,30);
-        ginviteState.Text="Ginvite: deaktiviert";ginviteState.ForeColor=Color.FromArgb(165,183,201);Add(ginviteState,32);
-        autoClient.Text="Sync-Client automatisch aktualisieren";autoClient.ForeColor=Fore;Add(autoClient,30);
-        autoAddon.Text="WoW-Addon automatisch aktualisieren";autoAddon.ForeColor=Fore;Add(autoAddon,34);
-        updateState.Text="Updates: noch nicht geprüft";updateState.ForeColor=Color.FromArgb(165,183,201);Add(updateState,42);
-        var check=MakeButton("Jetzt nach Updates suchen");check.Click+=async(_,_)=>await CheckUpdates(true);Add(check,42);
-        save=MakeButton("Einstellungen speichern",true);save.Click+=async(_,_)=>{if(Save()){await Sync(true);await CheckUpdates(false);}};Add(save,46);
-        sync=MakeButton("Jetzt synchronisieren");sync.Click+=async(_,_)=>{if(Save())await Sync(true);};Add(sync,44);
-        install=MakeButton("Addon über GitHub installieren / aktualisieren");install.Click+=async(_,_)=>await InstallAddon();Add(install,44);
-        Add(addon,30);
-        var link=new LinkLabel {Text="Website öffnen     ·     Client-Updates auf GitHub",LinkColor=Gold,ActiveLinkColor=Fore,TextAlign=ContentAlignment.MiddleLeft};
-        link.Links.Clear();link.Links.Add(0,14,Server);link.Links.Add(22,25,"https://github.com/Motrish/Guildwatch_Sync/releases");
-        link.LinkClicked+=(_,e)=>Open(e.Link?.LinkData?.ToString()??Server);Add(link,35);
-        var menu=new ContextMenuStrip();
-        menu.Items.Add("Öffnen",null,(_,_)=>ShowWindow());
-        menu.Items.Add("Synchronisieren",null,async(_,_)=>await Sync(true));
-        menu.Items.Add("Beenden",null,(_,_)=>{closing=true;Close();});
-        notify=new NotifyIcon{Icon=SystemIcons.Application,Text="Guildwatch",ContextMenuStrip=menu,Visible=true};
-        notify.DoubleClick+=(_,_)=>ShowWindow();
-        FormClosing+=(_,e)=>{if(!closing && config.Tray && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
-        FormClosed+=(_,_)=>{timer.Stop();notify.Visible=false;notify.Dispose();http.Dispose();github.Dispose();};
+        BuildPopup();
         timer.Tick+=async(_,_)=>{await Sync(false);await CheckUpdates(false);};
-        Shown+=async(_,_)=>{LoadConfig();timer.Start();if(Environment.GetCommandLineArgs().Contains("--tray"))Hide();await Sync(false);await CheckUpdates(false);};
+        Shown+=async(_,_)=>{
+            LoadConfig();
+            timer.Start();
+            if(Environment.GetCommandLineArgs().Contains("--tray"))Hide();else ShowWindow();
+            await Sync(false);await CheckUpdates(false);
+        };
     }
-    void ShowWindow(){Show();WindowState=FormWindowState.Normal;Activate();}
     static void Open(string url)=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
-    void Report(string headline,string message,bool ok=false){state.Text=headline;state.ForeColor=ok?Color.LightGreen:Gold;details.Text=message;}
+    void Report(string headline,string message,bool ok=false){state.Text=headline;state.ForeColor=ok?Color.LightGreen:Gold;details.Text=message;if(activeConnection!=null){activeConnection.Status=headline;activeConnection.Detail=message;activeConnection.Healthy=ok;}}
     static string Protect(string value)=>Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser));
     static string Unprotect(string value)=>Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(value),null,DataProtectionScope.CurrentUser));
     static string ResolveRoot(string value)
@@ -113,22 +71,23 @@ sealed class MainForm : Form
     {
         try{
             if(File.Exists(ConfigPath))config=JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath))??new();
-            path.Text=config.WowPath; token.Text=config.ProtectedKey.Length>0?Unprotect(config.ProtectedKey):"";
+            path.Text=config.WowPath; pendingKeys.Clear();pendingKeys.AddRange(Keys(config));RefreshKeyList();RefreshGuildCards();
             startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;guildViews.Checked=config.ImportGuildViews;autoClient.Checked=config.AutoClient;autoAddon.Checked=config.AutoAddon;UpdateAddonLabel();
         }catch(Exception e){Report("Konfiguration prüfen",e.Message);}
     }
     bool Save()
     {
         try{
-            string wow=ResolveRoot(path.Text);string key=token.Text.Trim();
-            if(!key.StartsWith("gsu_",StringComparison.Ordinal)||key.Length<30)throw new IOException("Gültigen Upload-Key (gsu_) aus der Gildenverwaltung eingeben.");
-            var next=new Config(wow,Protect(key),startup.Checked,tray.Checked,ginvite.Checked,guildViews.Checked,autoClient.Checked,autoAddon.Checked);
+            if(working)return false;
+            string wow=ResolveRoot(path.Text);
+            if(!string.IsNullOrWhiteSpace(token.Text))AddPendingKey();
+            var next=new Config(wow,pendingKeys.FirstOrDefault()??"",startup.Checked,true,ginvite.Checked,guildViews.Checked,autoClient.Checked,autoAddon.Checked,pendingKeys.Skip(1).ToArray());
             Directory.CreateDirectory(Root);File.WriteAllText(ConfigPath+".tmp",JsonSerializer.Serialize(next));File.Move(ConfigPath+".tmp",ConfigPath,true);
             config=next;path.Text=wow;nextUpdate=DateTime.MinValue;
             using var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
             if(config.Autostart)run?.SetValue("Guildsync","\""+Environment.ProcessPath+"\" --tray");else run?.DeleteValue("Guildsync",false);
-            uploaded.Clear();UpdateAddonLabel();return true;
-        }catch(Exception e){Report("Einstellungen prüfen",e.Message);return false;}
+            foreach(var c in connections.Values)c.Uploaded.Clear();RefreshGuildCards();UpdateAddonLabel();return true;
+        }catch(Exception e){Report("Einstellungen prüfen",e.Message);settingsMessage.Text=e.Message;return false;}
     }
     void UpdateAddonLabel()
     {
@@ -172,17 +131,39 @@ sealed class MainForm : Form
     }
     async Task Sync(bool force)
     {
-        if(working||config.ProtectedKey.Length==0)return;
+        if(working||closing)return;
+        var keys=Keys(config).ToArray();
+        if(keys.Length==0){Report("Nicht eingerichtet","Upload-Key und WoW-Ordner unter Einstellungen hinterlegen.");RefreshGuildCards();return;}
         working=true;sync.Enabled=false;save.Enabled=false;install.Enabled=false;
         try{
-            string key=Unprotect(config.ProtectedKey);
+            foreach(string protectedKey in keys){
+                if(closing)break;
+                if(!connections.TryGetValue(protectedKey,out var connection))connections[protectedKey]=connection=new();
+                activeConnection=connection;uploaded=connection.Uploaded;lastGuild=connection.Identity;
+                ginviteState.Text=connection.Ginvite;
+                try{await SyncConnection(protectedKey,force);}
+                finally{
+                    connection.Identity=lastGuild;connection.Ginvite=ginviteState.Text;
+                    activeConnection=null;
+                    if(!closing&&!IsDisposed)RefreshGuildCards();
+                }
+            }
+        }finally{
+            activeConnection=null;working=false;
+            if(!closing&&!IsDisposed){sync.Enabled=true;save.Enabled=true;install.Enabled=true;RefreshGuildCards();}
+        }
+    }
+    async Task SyncConnection(string protectedKey,bool force)
+    {
+        try{
+            string key=Unprotect(protectedKey);
             using var statusRequest=Request(HttpMethod.Get,"/api/v1/sync/status",key);
             using var statusResponse=await http.SendAsync(statusRequest);statusResponse.EnsureSuccessStatusCode();
             using var status=JsonDocument.Parse(await statusResponse.Content.ReadAsStringAsync());
             string expectedGuild=status.RootElement.GetProperty("guild").GetString()??"";
             string realm=status.RootElement.GetProperty("realm").GetString()??"";
             if(lastGuild!=expectedGuild+"|"+realm){uploaded.Clear();lastGuild=expectedGuild+"|"+realm;}
-            guild.Text=$"Gilde: {expectedGuild}";ShowRealm(realm);
+            guild.Text=$"Gilde: {expectedGuild}";ShowRealm(realm);activeConnection!.Name=expectedGuild;activeConnection.Realm=realmState.Text;
             string accounts=Path.Combine(config.WowPath,"WTF","Account");
             if(!Directory.Exists(accounts)){Report("Warte auf WoW","Noch keine Account-Daten vorhanden.");return;}
             var files=Directory.EnumerateDirectories(accounts).Select(x=>Path.Combine(x,"SavedVariables","Guildsync.lua")).Where(File.Exists);
@@ -205,7 +186,7 @@ sealed class MainForm : Form
             var candidate=candidates.OrderByDescending(c=>c.Identity.Length>0).ThenByDescending(c=>c.Timestamp).First();
             string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate.Payload)));
             if(!force&&uploaded.TryGetValue(candidate.File,out var prev)&&prev==hash){
-                await SyncGinvite(accounts,expectedGuild,realm,key,force,candidate.File);return;
+                await SyncGinvite(accounts,expectedGuild,realm,key,force,candidate.File);Report("Aktuell","Keine Änderungen am Kalenderexport.",true);return;
             }
             using var req=Request(HttpMethod.Post,"/api/v1/sync/calendar",key);
             req.Content=new StringContent(candidate.Payload,Encoding.UTF8,"application/json");
@@ -213,16 +194,17 @@ sealed class MainForm : Form
             using var result=JsonDocument.Parse(await res.Content.ReadAsStringAsync());
             uploaded[candidate.File]=hash;
             string assigned=ReadString(result.RootElement,"realm");if(assigned.Length>0)realm=assigned;
-            ShowRealm(realm);
+            ShowRealm(realm);activeConnection!.Realm=realmState.Text;
             lastGuild=expectedGuild+"|"+realm;
             await SyncGinvite(accounts,expectedGuild,realm,key,force,candidate.File);
             bool accepted=result.RootElement.GetProperty("accepted").GetBoolean();
+            activeConnection!.LastSync=DateTime.Now;activeConnection.Events=candidate.Events;activeConnection.Participants=candidate.Participants;
             Report(accepted?"Synchronisiert":"Server bereits aktuell",$"{candidate.Events} Termine · {candidate.Participants} Teilnehmereinträge\nGeprüft: {DateTime.Now:HH:mm:ss}",true);
         }catch(Exception e){Report("Synchronisation fehlgeschlagen",e.Message);}
-        finally{working=false;sync.Enabled=true;save.Enabled=true;install.Enabled=true;}
     }
     async Task SyncGinvite(string accounts,string expectedGuild,string realm,string key,bool force,string? calendarFile=null)
     {
+        if(activeConnection!=null)activeConnection.GinviteError=false;
         if(!config.ImportGinvite){ginviteState.Text="Ginvite: deaktiviert";return;}
         try{
             var candidates=new List<(string File,GinviteSnapshot Data)>();
@@ -245,8 +227,9 @@ sealed class MainForm : Form
             req.Content=new StringContent(payload,Encoding.UTF8,"application/json");
             using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
             uploaded[latest.File]=hash;
+            if(activeConnection!=null)activeConnection.LastGinvite=DateTime.Now;
             ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} Charaktere · {latest.Data.crafters.Sum(c=>c.professions.Sum(p=>p.recipes.Count))} Rezeptzuordnungen";
-        }catch(Exception e){ginviteState.Text="Ginvite: "+e.Message;}
+        }catch(Exception e){ginviteState.Text="Ginvite: "+e.Message;if(activeConnection!=null)activeConnection.GinviteError=true;}
     }
     async Task CheckUpdates(bool force)
     {
