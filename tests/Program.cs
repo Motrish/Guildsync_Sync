@@ -37,6 +37,7 @@ try {
     if(data.guildViews is not null)throw new Exception("Additional views must be opt-in");
     var extended=GinviteImporter.Read(path,"Example Guild","Forever",true)??throw new Exception("No matching guild");
     if(extended.guildViews is null)throw new Exception("Missing extended data");
+    if(!extended.guildViews.Keys.ToHashSet().SetEquals(new[]{"community","groups","loot","wishlist"}))throw new Exception("Unexpected or retired guild views exported");
     // Timestamps in this fixture may be in the future on a developer machine.
     if(DateTimeOffset.UtcNow.ToUnixTimeSeconds()+86400>=1796942272){
         if(extended.guildViews["loot"].Single().itemId!=2840||extended.guildViews["wishlist"].Single().character!="Älterer Name")throw new Exception("Extended view decoding failed");

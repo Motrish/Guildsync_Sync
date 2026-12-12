@@ -90,6 +90,7 @@ sealed partial class MainForm
     sealed class GlyphView : Control
     {
         string glyph;
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public string Glyph{get=>glyph;set{glyph=value;Invalidate();}}
         public GlyphView(string icon,Color color){glyph=icon;ForeColor=color;SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;TabStop=false;}
         protected override void OnPaint(PaintEventArgs e){float n=Math.Min(Math.Min(Width,Height)-4,ScalePx(this,23));if(n>0)DrawGlyph(e.Graphics,glyph,new RectangleF((Width-n)/2,(Height-n)/2,n,n),ForeColor);}
@@ -99,6 +100,7 @@ sealed partial class MainForm
         readonly string glyph;
         readonly bool stacked;
         bool hover;
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public bool Primary{get;init;}
         public ModernButton(string icon,bool vertical){glyph=icon;stacked=vertical;SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);FlatAppearance.BorderSize=0;UseVisualStyleBackColor=false;}
         protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
@@ -204,7 +206,7 @@ sealed partial class MainForm
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,40));StyleInput(path);path.Dock=DockStyle.Fill;pathRow.Controls.Add(path,0,0);
         var browse=Action("…");browse.Dock=DockStyle.Fill;browse.Click+=(_,_)=>{dialogOpen=true;try{using var dlg=new FolderBrowserDialog{Description="WoW _forever_ Ordner auswählen",SelectedPath=Directory.Exists(path.Text)?path.Text:""};if(dlg.ShowDialog(this)==DialogResult.OK)path.Text=dlg.SelectedPath;}finally{dialogOpen=false;}};pathRow.Controls.Add(browse,1,0);AddRow(addonPage,pathRow,34);
         StyleCheck(ginvite,"Ginvite: Charaktere, Berufe und Rezepte");AddRow(addonPage,ginvite,40);
-        StyleCheck(guildViews,"Ginvite: News, Gruppen, Loot, Erfolge und Wunschlisten");AddRow(addonPage,guildViews,48);
+        StyleCheck(guildViews,"Ginvite: News, Gruppen, Loot und Wunschlisten");AddRow(addonPage,guildViews,48);
         StyleCheck(autoAddon,"Addon automatisch aktualisieren");AddRow(addonPage,autoAddon,36);
         addon.ForeColor=Muted;AddRow(addonPage,addon,50);
         install=Action("Addon installieren / aktualisieren");install.Click+=async(_,_)=>await InstallAddon();AddRow(addonPage,install,42);
@@ -285,7 +287,7 @@ sealed partial class MainForm
         while(cards.Controls.Count>0)cards.Controls[0].Dispose();
         if(keys.Length==0){var empty=LabelFor("Noch keine Gilde verbunden. Im Tab Gilden einen Upload-Key hinzufügen.",10,false,Muted);empty.Height=80;cards.Controls.Add(empty);}
         for(int i=0;i<keys.Length;i++){
-            var c=current[i];var tile=Card();tile.Height=ScalePx(cards,188);tile.Padding=new Padding(ScalePx(cards,13));tile.Margin=new Padding(0,0,0,ScalePx(cards,8));
+            var c=current[i];var tile=Card();tile.Height=ScalePx(cards,190);tile.Padding=new Padding(ScalePx(cards,13));tile.Margin=new Padding(0,0,0,ScalePx(cards,8));
             int Px(int n)=>ScalePx(cards,n);
             void Row(TableLayoutPanel layout,Control control,int height)=>AddRow(layout,control,Px(height));
             var top=new TableLayoutPanel{ColumnCount=3,RowCount=1,Margin=Padding.Empty};
@@ -306,7 +308,8 @@ sealed partial class MainForm
             string footer=c?.Ginvite is {Length:>0}?c.Ginvite:"Ginvite: noch nicht geprüft";
             Row(tile,LabelFor(footer,9,false,c?.GinviteError==true?Gold:Fore),23);
             string summary=c?.LastSync is DateTime time?$"{c.Status} · {time:HH:mm:ss}":c?.Status??"Noch nicht geprüft";
-            Row(tile,LabelFor(summary,9,false,ok?Muted:Gold),20);
+            var statusLine=LabelFor(summary,9,false,ok?Muted:Gold);Row(tile,statusLine,20);
+            if(c is not null&&!ok&&c.Detail.Length>0){tile.Height+=Px(44);var detail=LabelFor(c.Detail,9,false,Gold);detail.AutoEllipsis=false;Row(tile,detail,44);}
             cards.Controls.Add(tile);
         }
         cards.ResumeLayout(true);ResizeCards();RefreshKeyList();

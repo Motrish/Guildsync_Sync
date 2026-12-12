@@ -218,11 +218,11 @@ sealed partial class MainForm : Form
                     if(data is not null)candidates.Add((file,data));
                 }catch(Exception e) when(e is IOException or FormatException or UnauthorizedAccessException){ginviteState.Text="Ginvite: Datei nicht lesbar"; }
             }
-            if(candidates.Count==0){ginviteState.Text="Ginvite: keine eindeutigen Gildendaten";return;}
+            if(candidates.Count==0){ginviteState.Text="Ginvite: keine eindeutigen Gildendaten";if(activeConnection!=null)activeConnection.GinviteError=true;return;}
             var latest=candidates.OrderByDescending(c=>c.Data.exportedAt).First();
             string payload=JsonSerializer.Serialize(latest.Data);
             string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
-            if(!force&&uploaded.TryGetValue(latest.File,out var prev)&&prev==hash)return;
+            if(!force&&uploaded.TryGetValue(latest.File,out var prev)&&prev==hash){ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} Charaktere · {latest.Data.crafters.Sum(c=>c.professions.Sum(p=>p.recipes.Count))} Rezeptzuordnungen";return;}
             using var req=Request(HttpMethod.Post,"/api/v1/sync/ginvite",key);
             req.Content=new StringContent(payload,Encoding.UTF8,"application/json");
             using var res=await http.SendAsync(req);res.EnsureSuccessStatusCode();
