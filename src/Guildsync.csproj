@@ -12,7 +12,6 @@
     <Title>Guildwatch</Title>
     <Description>Guildwatch desktop synchronization client</Description>
   </PropertyGroup>
-  <ItemGroup><PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" /></ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="GuildsyncCommit" Value="$(GuildsyncCommit)" />
     <AssemblyMetadata Include="GuildsyncBuild" Value="$(GuildsyncBuild)" />
