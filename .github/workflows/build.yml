@@ -23,7 +23,7 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path publish/Guildsync.exe) -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Executable self-test failed" }
           (Get-FileHash publish/Guildsync.exe -Algorithm SHA256).Hash | Set-Content publish/Guildsync.exe.sha256 -Encoding ascii
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Guildsync-Windows-x64
           path: publish/
