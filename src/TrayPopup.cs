@@ -268,6 +268,37 @@ sealed partial class MainForm
         int width=cards.ClientSize.Width-1;
         foreach(Control card in cards.Controls)card.Width=Math.Max(100,width);
     }
+    static string HistoryFile=>Path.Combine(Root,"sync-history.json");
+    void RestoreSyncHistory()
+    {
+        var history=SyncHistory.Read(HistoryFile);
+        foreach(var key in ConfiguredKeys(config)){
+            if(!history.TryGetValue(SyncHistory.Id(key),out var saved)||saved is null)continue;
+            connections[key]=new Connection{Name=saved.Name??"",Realm=saved.Realm??"",LastSync=saved.LastSync,LastGinvite=saved.LastGinvite,Events=saved.Events,Participants=saved.Participants,Ginvite=saved.Ginvite??"",Status="Noch nicht geprüft"};
+        }
+    }
+    void SaveSyncHistory()
+    {
+        try{
+            var history=new Dictionary<string,SyncHistoryEntry>();
+            foreach(var key in ConfiguredKeys(config)){
+                if(connections.TryGetValue(key,out var c)&&(c.LastSync.HasValue||c.LastGinvite.HasValue))
+                    history[SyncHistory.Id(key)]=new(c.Name,c.Realm,c.LastSync,c.LastGinvite,c.Events,c.Participants,c.Ginvite);
+            }
+            SyncHistory.Write(HistoryFile,history);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    internal static bool PopupSelfTest()
+    {
+        try{
+            using var form=new MainForm();
+            // Exercise the real popup constructor and each tab without showing the form or starting sync.
+            if(form.views.Count!=4||form.tabs.Count!=4||form.sync is null||form.install is null)return false;
+            for(int i=0;i<4;i++)form.SelectTab(i);
+            form.notify.Visible=false;form.notify.Dispose();form.http.Dispose();form.github.Dispose();form.brandIcon?.Dispose();
+            return true;
+        }catch(Exception e){Console.Error.WriteLine(e);return false;}
+    }
     void RefreshOverview(Connection?[]? current=null)
     {
         current??=ConfiguredKeys(config).Select(k=>connections.TryGetValue(k,out var c)?c:null).ToArray();

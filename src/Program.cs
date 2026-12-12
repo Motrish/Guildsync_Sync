@@ -13,7 +13,7 @@ static class Program
     [STAThread] static void Main(string[] args)
     {
         if(args.Length>0&&args[0]=="--apply-update"){AutoUpdater.Apply(args);return;}
-        if(args.Length>0&&args[0]=="--self-test"){Environment.ExitCode=AutoUpdater.SelfTest()?0:1;return;}
+        if(args.Length>0&&args[0]=="--self-test"){ApplicationConfiguration.Initialize();Environment.ExitCode=AutoUpdater.SelfTest()&&MainForm.PopupSelfTest()?0:1;return;}
         ApplicationConfiguration.Initialize();
         using var mutex = new Mutex(true, "Guildsync.Desktop.SingleInstance", out bool first);
         if (!first) return;
@@ -71,7 +71,7 @@ sealed partial class MainForm : Form
     {
         try{
             if(File.Exists(ConfigPath))config=JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath))??new();
-            path.Text=config.WowPath; pendingKeys.Clear();pendingKeys.AddRange(ConfiguredKeys(config));RefreshKeyList();RefreshGuildCards();
+            path.Text=config.WowPath; pendingKeys.Clear();pendingKeys.AddRange(ConfiguredKeys(config));RestoreSyncHistory();RefreshKeyList();RefreshGuildCards();
             startup.Checked=config.Autostart;tray.Checked=config.Tray;ginvite.Checked=config.ImportGinvite;guildViews.Checked=config.ImportGuildViews;autoClient.Checked=config.AutoClient;autoAddon.Checked=config.AutoAddon;UpdateAddonLabel();
         }catch(Exception e){Report("Konfiguration prüfen",e.Message);}
     }
@@ -86,7 +86,7 @@ sealed partial class MainForm : Form
             config=next;path.Text=wow;nextUpdate=DateTime.MinValue;
             using var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
             if(config.Autostart)run?.SetValue("Guildsync","\""+Environment.ProcessPath+"\" --tray");else run?.DeleteValue("Guildsync",false);
-            foreach(var c in connections.Values)c.Uploaded.Clear();RefreshGuildCards();UpdateAddonLabel();return true;
+            foreach(var c in connections.Values)c.Uploaded.Clear();RefreshGuildCards();SaveSyncHistory();UpdateAddonLabel();return true;
         }catch(Exception e){Report("Einstellungen prüfen",e.Message);settingsMessage.Text=e.Message;return false;}
     }
     void UpdateAddonLabel()
@@ -199,6 +199,7 @@ sealed partial class MainForm : Form
             await SyncGinvite(accounts,expectedGuild,realm,key,force,candidate.File);
             bool accepted=result.RootElement.GetProperty("accepted").GetBoolean();
             activeConnection!.LastSync=DateTime.Now;activeConnection.Events=candidate.Events;activeConnection.Participants=candidate.Participants;
+            SaveSyncHistory();
             Report(accepted?"Synchronisiert":"Server bereits aktuell",$"{candidate.Events} Termine · {candidate.Participants} Teilnehmereinträge\nGeprüft: {DateTime.Now:HH:mm:ss}",true);
         }catch(Exception e){Report("Synchronisation fehlgeschlagen",e.Message);}
     }
@@ -229,6 +230,8 @@ sealed partial class MainForm : Form
             uploaded[latest.File]=hash;
             if(activeConnection!=null)activeConnection.LastGinvite=DateTime.Now;
             ginviteState.Text=$"Ginvite: {latest.Data.characters.Count} Charaktere · {latest.Data.crafters.Sum(c=>c.professions.Sum(p=>p.recipes.Count))} Rezeptzuordnungen";
+            if(activeConnection!=null)activeConnection.Ginvite=ginviteState.Text;
+            SaveSyncHistory();
         }catch(Exception e){ginviteState.Text="Ginvite: "+e.Message;if(activeConnection!=null)activeConnection.GinviteError=true;}
     }
     async Task CheckUpdates(bool force)

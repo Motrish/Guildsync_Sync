@@ -60,5 +60,15 @@ try {
     bool rejected=false;
     try{SavedVariablesReader.Read(path);}catch(FormatException){rejected=true;}
     if(!rejected)throw new Exception("Lua expression accepted");
-    Console.WriteLine("Ginvite importer tests passed.");
+    string cache=path+".history";
+    try{
+        string key=SyncHistory.Id("encrypted-test-key");
+        var entry=new SyncHistoryEntry("Test Guild","EU · PvE",new DateTime(2026,12,12,8,0,0),null,2,7,"Ginvite: aktiv");
+        SyncHistory.Write(cache,new(){[key]=entry});
+        if(SyncHistory.Read(cache)[key]!=entry)throw new Exception("Sync history round trip failed");
+        if(File.ReadAllText(cache).Contains("encrypted-test-key"))throw new Exception("Key leaked into history");
+        File.WriteAllText(cache,"invalid");
+        if(SyncHistory.Read(cache).Count!=0)throw new Exception("Invalid cache not ignored");
+    }finally{File.Delete(cache);File.Delete(cache+".tmp");}
+    Console.WriteLine("Ginvite importer and sync history tests passed.");
 } finally { File.Delete(path); }
