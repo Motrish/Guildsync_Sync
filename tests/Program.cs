@@ -72,3 +72,17 @@ try {
     }finally{File.Delete(cache);File.Delete(cache+".tmp");}
     Console.WriteLine("Ginvite importer and sync history tests passed.");
 } finally { File.Delete(path); }
+
+// Cryptographic signature fixtures are generated locally and discarded.
+using(var rsa=System.Security.Cryptography.RSA.Create(2048)){
+    string pem=rsa.ExportSubjectPublicKeyInfoPem(),tag="auto-123-"+new string('a',40),hash=new string('b',64);
+    byte[] sig=rsa.SignData(UpdateSignature.Manifest("Guildwatch_Sync",tag,"Guildsync.exe",hash),System.Security.Cryptography.HashAlgorithmName.SHA256,System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+    UpdateSignature.Verify(pem,"Guildwatch_Sync",tag,"Guildsync.exe",hash,sig);
+    void Reject(Action action){try{action();}catch(System.IO.IOException){return;}catch(System.Security.Cryptography.CryptographicException){return;}throw new Exception("Invalid update signature accepted");}
+    Reject(()=>UpdateSignature.Verify(pem,"Guildwatch_Sync",tag,"Guildsync.exe",new string('c',64),sig));
+    Reject(()=>UpdateSignature.Verify(pem,"Guildwatch_Sync","auto-124-"+new string('a',40),"Guildsync.exe",hash,sig));
+    Reject(()=>UpdateSignature.Verify(pem,"Guildwatch_Addon",tag,"Guildsync.zip",hash,sig));
+    Reject(()=>UpdateSignature.Verify(pem,"Guildwatch_Sync",tag,"Guildsync.exe",hash,new byte[256]));
+    using var other=System.Security.Cryptography.RSA.Create(2048);
+    Reject(()=>UpdateSignature.Verify(other.ExportSubjectPublicKeyInfoPem(),"Guildwatch_Sync",tag,"Guildsync.exe",hash,sig));
+}

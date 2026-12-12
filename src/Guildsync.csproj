@@ -6,7 +6,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <AssemblyName>Guildsync</AssemblyName>
     <Product>Guildwatch</Product>
     <Title>Guildwatch</Title>
