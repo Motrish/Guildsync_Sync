@@ -98,15 +98,4 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet restore src/Guildsync.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -p:TreatWarningsAsErrors=true
       - run: dotnet list src/Guildsync.csproj package --vulnerable --include-transitive
-  dependency-review:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
-        with:
-          fail-on-severity: moderate
+

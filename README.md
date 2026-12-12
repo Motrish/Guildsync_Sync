@@ -47,3 +47,5 @@ The tray dashboard persists the last successful synchronization times and counts
 ## Mandatory signed updates (0.6)
 
 Install the first hardened executable from a separately trusted source. Provision only the public key in `%LOCALAPPDATA%/Guildsync/update-public.pem` independently of GitHub. All manual/automatic update downloads require a valid signature that binds the repository, exact release tag, asset filename and SHA-256 digest. Missing signatures or missing trust keys stop installation. Existing installations and synchronization continue to work. The initial bootstrap and signing procedure is documented in the server README. No private signing material is stored on the client. A release must be independently approved and signed before the existing automatic update mechanism will install it.
+
+NuGet vulnerability warnings, including transitive dependencies, are treated as errors by the security workflow. GitHub's additional dependency-review API returned HTTP 403, so the mandatory NuGet audit is used without that redundant API job.
