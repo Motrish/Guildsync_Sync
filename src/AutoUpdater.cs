@@ -13,6 +13,27 @@ internal static class AutoUpdater
     static string FailedFile => Path.Combine(UpdateRoot,"update-failed.txt");
     internal static string Commit => Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GuildsyncCommit")?.Value??"";
     internal static long Build => long.TryParse(Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key=="GuildsyncBuild")?.Value,out long v)?v:0;
+    internal static string TrustFile=>Path.Combine(UpdateRoot,"update-public.pem");
+    static string ReadTrust()
+    {
+        if(!File.Exists(TrustFile)||new FileInfo(TrustFile).Length>16384)throw new IOException("Öffentlichen Update-Schlüssel installieren: "+TrustFile);
+        return File.ReadAllText(TrustFile);
+    }
+    static async Task<byte[]> ReadBounded(HttpClient http,string url,int limit)
+    {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var response=await http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,deadline.Token);
+        response.EnsureSuccessStatusCode();
+        if(response.Content.Headers.ContentLength>limit)throw new IOException("Update-Metadaten zu groß.");
+        using var stream=await response.Content.ReadAsStreamAsync(deadline.Token);
+        using var memory=new MemoryStream();
+        byte[] buffer=new byte[4096];int n;
+        while((n=await stream.ReadAsync(buffer.AsMemory(),deadline.Token))>0){
+            if(memory.Length+n>limit)throw new IOException("Update-Metadaten zu groß.");
+            memory.Write(buffer,0,n);
+        }
+        return memory.ToArray();
+    }
     internal static async Task<UpdateRelease> Latest(HttpClient http,string repo)
     {
         if(repo!="Guildwatch_Sync"&&repo!="Guildwatch_Addon")throw new ArgumentException("Unknown repository");
@@ -29,21 +50,25 @@ internal static class AutoUpdater
     {
         if((release.Repository,name) is not ("Guildwatch_Sync","Guildsync.exe") and not ("Guildwatch_Addon","Guildsync.zip"))throw new ArgumentException("Unknown asset");
         string url=$"https://github.com/Motrish/{release.Repository}/releases/download/{release.Tag}/{name}";
-        using var hashResponse=await http.GetAsync(url+".sha256");hashResponse.EnsureSuccessStatusCode();
-        string hash=(await hashResponse.Content.ReadAsStringAsync()).Trim().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??"";
+        string trust=ReadTrust();
+        string hash=System.Text.Encoding.ASCII.GetString(await ReadBounded(http,url+".sha256",4096)).Trim().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??"";
         if(!Regex.IsMatch(hash,@"^[a-fA-F0-9]{64}$"))throw new IOException("Ungültige SHA-256-Prüfsumme.");
+        byte[] signature=await ReadBounded(http,url+".sig",16384);
+        UpdateSignature.Verify(trust,release.Repository,release.Tag,name,hash,signature);
         try{
-            using var res=await http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead);res.EnsureSuccessStatusCode();
+            using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            using var res=await http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,deadline.Token);res.EnsureSuccessStatusCode();
             if(res.Content.Headers.ContentLength>maximum)throw new IOException("Update zu groß.");
-            using(var src=await res.Content.ReadAsStreamAsync())
+            using(var src=await res.Content.ReadAsStreamAsync(deadline.Token))
             using(var dst=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 var buf=new byte[65536];long total=0;int n;
-                while((n=await src.ReadAsync(buf))>0){total+=n;if(total>maximum)throw new IOException("Update zu groß.");await dst.WriteAsync(buf.AsMemory(0,n));}
+                while((n=await src.ReadAsync(buf.AsMemory(),deadline.Token))>0){total+=n;if(total>maximum)throw new IOException("Update zu groß.");await dst.WriteAsync(buf.AsMemory(0,n),deadline.Token);}
             }
             using var file=File.OpenRead(path);
             if(!Convert.ToHexString(SHA256.HashData(file)).Equals(hash,StringComparison.OrdinalIgnoreCase))throw new IOException("Update-Prüfsumme stimmt nicht.");
+            if(name=="Guildsync.exe")File.WriteAllBytes(path+".sig",signature);
             return hash;
-        }catch{File.Delete(path);throw;}
+        }catch{File.Delete(path);if(File.Exists(path+".sig"))File.Delete(path+".sig");throw;}
     }
     internal static async Task<bool> PrepareClient(HttpClient http)
     {
@@ -92,6 +117,8 @@ internal static class AutoUpdater
             string stage=Path.GetDirectoryName(source)!;
             if(!Path.GetFileName(stage).StartsWith(".guildsync-update-",StringComparison.Ordinal)||!string.Equals(Path.GetDirectoryName(stage),Path.GetDirectoryName(target),StringComparison.OrdinalIgnoreCase)||!Path.GetFileName(target).Equals("Guildsync.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Ungültiger Installationspfad.");
             using(var f=File.OpenRead(source))if(!Convert.ToHexString(SHA256.HashData(f)).Equals(args[3],StringComparison.OrdinalIgnoreCase))throw new IOException("Prüfsumme ungültig.");
+            if(new FileInfo(source+".sig").Length>16384)throw new IOException("Update-Signatur zu groß.");
+            UpdateSignature.Verify(ReadTrust(),"Guildwatch_Sync",$"auto-{Build}-{Commit}","Guildsync.exe",args[3],File.ReadAllBytes(source+".sig"));
             try{using var old=Process.GetProcessById(pid);if(!old.WaitForExit(60000))throw new IOException("Guildsync wurde nicht beendet.");}catch(ArgumentException){}
             oldExited=true;
             backup=target+".previous";

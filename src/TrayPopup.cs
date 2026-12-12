@@ -213,6 +213,7 @@ sealed partial class MainForm
         var addonSave=Action("Einstellungen speichern",true);addonSave.Click+=(_,_)=>{if(Save())SelectTab(0);else SelectTab(1);};AddRow(addonPage,addonSave,42);
 
         var system=Page();AddRow(system,LabelFor("System & Updates",16,true),38);
+        AddRow(system,LabelFor("Nur signierte Updates · Vertrauensschlüssel: "+(File.Exists(AutoUpdater.TrustFile)?"installiert":"fehlt"),9,false,Muted),35);
         StyleCheck(startup,"Mit Windows starten");AddRow(system,startup,36);
         StyleCheck(autoClient,"Desktop-App automatisch aktualisieren");AddRow(system,autoClient,40);
         updateState.ForeColor=Muted;updateState.Text="Updates: noch nicht geprüft";AddRow(system,updateState,60);
